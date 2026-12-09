@@ -1,0 +1,18 @@
+TeamViewer: exe names, service name, install folder not stated on any fetched page (only ports 5938/443/80).
+ScreenConnect: vendor docs redirect to a login (302); nothing fetched for exe, folder, service, ports 8040/8041.
+Splashtop: support pages returned 403; no identifiers fetched.
+RealVNC: help.realvnc.com returned 403; no exe, folder, service, port fetched.
+LogMeIn: manual-uninstall page fetched had no paths, exe or service names.
+Chrome Remote Desktop: no fetched page states service, exe or folder.
+Atera: support.atera.com returned 403; no identifiers fetched.
+NinjaOne: exe and service names not stated on the fetched FAQ.
+Zoho Assist: exe name with extension, folder and service key name not stated (only display name 'Zoho Assist - Unattended Support').
+Radmin: exe and service names not on fetched page (only port 4899).
+Ammyy Admin: only MITRE names it; no identifiers or ports fetched.
+Supremo: exe, service, folder not stated (only ports).
+TightVNC: service name and port 5800 not stated.
+UltraVNC: default listen port stated only as display number + 5900 via -connect notation, no explicit default; no service key beyond uvnc_service.
+OpenSSH: sshd.exe and install folder not stated on the fetched Microsoft page.
+Remote Desktop: default port 3389 not stated on any fetched page.
+Remote Registry: service key name 'RemoteRegistry' not stated on a fetched page.
+Admin shares: AutoShareWks not on the fetched Microsoft page.

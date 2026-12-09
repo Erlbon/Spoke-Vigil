@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="src/Spoke.Vigil.Core/Spoke.Vigil.Core.csproj" />
+  <Project Path="src/Spoke.Vigil.Cli/Spoke.Vigil.Cli.csproj" />
+  <Project Path="tests/Spoke.Vigil.Tests/Spoke.Vigil.Tests.csproj" />
+</Solution>

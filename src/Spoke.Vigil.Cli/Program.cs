@@ -1,0 +1,54 @@
+using Spoke.Vigil;
+
+// vigil.exe check --target <drive-or-folder> | --live  [--json <file|->] [--known <id>]...
+// Exit codes: 0 nothing to look at, 1 some "Look at this", 2 some "Suspicious", 10 could not run.
+return Cli.Run(args, Console.Out, Console.Error);
+
+public static class Cli
+{
+    public const int CouldNotRun = 10;
+
+    public static int Run(string[] args, TextWriter stdout, TextWriter stderr)
+    {
+        if (args.Length == 0 || args[0] is "-h" or "--help" or "help") { stdout.WriteLine(Usage); return args.Length == 0 ? CouldNotRun : 0; }
+        if (args[0] != "check") { stderr.WriteLine("Unknown command: " + args[0] + "\n" + Usage); return CouldNotRun; }
+
+        string? target = null, json = null;
+        var live = false;
+        var known = new List<string>();
+        for (var i = 1; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--target" when i + 1 < args.Length: target = args[++i]; break;
+                case "--json" when i + 1 < args.Length: json = args[++i]; break;
+                case "--known" when i + 1 < args.Length: known.Add(args[++i]); break;
+                case "--live": live = true; break;
+                default: stderr.WriteLine("Unknown or incomplete option: " + args[i] + "\n" + Usage); return CouldNotRun; }
+        }
+        if (live == (target != null)) { stderr.WriteLine("Give exactly one of --target <drive> or --live.\n" + Usage); return CouldNotRun; }
+
+        try
+        {
+            VigilReport report;
+            if (live) report = VigilRunner.Run(new LiveTarget(), knownIds: known);
+            else { using var t = new OfflineTarget(target!); report = VigilRunner.Run(t, knownIds: known); }
+
+            var text = VigilRunner.ToJson(report);
+            if (json == null || json == "-") stdout.WriteLine(text);
+            else File.WriteAllText(json, text, new System.Text.UTF8Encoding(false));
+            return report.ExitCode;
+        }
+        catch (Exception e)
+        {
+            stderr.WriteLine("Vigil could not run: " + e.Message);
+            return CouldNotRun;
+        }
+    }
+
+    private const string Usage =
+        "Usage: vigil check --target <drive> [--json <file>] [--known <id>]...\n" +
+        "       vigil check --live [--json <file>] [--known <id>]...\n" +
+        "JSON goes to the file, or to the screen when --json is - or left out.\n" +
+        "Exit codes: 0 nothing to look at, 1 some \"Look at this\", 2 some \"Suspicious\", 10 could not run.";
+}
