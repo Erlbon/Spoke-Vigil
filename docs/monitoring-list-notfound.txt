@@ -1,0 +1,10 @@
+Hoverwatch: searches returned no page naming exe, folder or service.
+FlexiSPY: only Mac detection and old Windows Mobile paths found, no Windows desktop identifiers.
+mSpy: no Windows client identifiers found on any page.
+Realtime-Spy: only forum anecdote (Winsrc.exe, ntinvisible.dll), no citable vendor or AV page fetched.
+NetVizor: Trend Micro page fetched names only data/dll files and a Srv32Win run value, no exe, folder or service.
+Veriato / Spector 360: Veriato support pages returned HTTP 403; winipdat folder seen only in a search summary, not a fetched page (see InterGuard entry, which shares the same folders).
+Spector Pro / eBlaster / PC Pandora: no removal guide with file names found.
+Refog installer folder under Program Files: not stated (only the MPK folders, included in the list).
+Keylogger Spy: Spybot page gives only a version-pattern folder (Program Files\Keylogger Spy N.N) and no exe, left out.
+ActualSpy (F-Secure): page names no files or folders.

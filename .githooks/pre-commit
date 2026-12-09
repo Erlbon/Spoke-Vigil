@@ -1,0 +1,15 @@
+#!/bin/sh
+# Syntax gate: the solution must build (a broken backslash escape in C# shows up here), and no staged text file may
+# hold a control character (a patch script can turn a backslash-n or backslash-b into one).
+fail=0
+for f in $(git diff --cached --name-only --diff-filter=ACM); do
+  case "$f" in
+    *.cs|*.csproj|*.slnx|*.json|*.md|*.ps1|*.sh|*.txt|*.yml|*.yaml)
+      if grep -qP '[\x00-\x08\x0b\x0c\x0e-\x1f]' "$f"; then
+        echo "pre-commit: control character in $f (a backslash escape turned into a real character?)" >&2; fail=1
+      fi ;;
+  esac
+done
+[ $fail -eq 0 ] || exit 1
+dotnet build SpokeVigil.slnx -v q --nologo || { echo "pre-commit: build failed" >&2; exit 1; }
+exit 0

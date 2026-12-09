@@ -1,0 +1,54 @@
+# Spoke-Vigil
+
+The PC's watchman. It finds what is wrong with a PC and says so in plain words, with three marks:
+**Looks fine**, **Look at this**, **Suspicious** (and **Known** for things the caller set up itself).
+
+Vigil is an engine for [Roda](https://github.com/Erlbon/Roda) (live, on the running PC) and for Ianitor
+(offline, on a switched-off Windows). It only reads; it never changes the PC it checks.
+
+## What is in the first build
+
+| Check | What it does | List |
+|---|---|---|
+| Known monitoring programs (2500A) | keyloggers, "employee" and "parental" monitors, stalkerware | `src/Spoke.Vigil.Core/Data/monitoring-list.json`, every entry with its public source |
+| Ways into this PC (2501B) | remote-control programs, Remote Desktop, an SSH server, Tailscale, shared folders | `remote-access-list.json`, every entry with its public source |
+| Added root certificates (2502A) | trusted roots that are not in Microsoft's own list, for the PC and each user | `windows-roots.json` (545 thumbprints, from `certutil -generateSSTFromWU`) |
+
+Not yet: the live watcher (2503C), the Startup doctor port, viruses (ClamAV is called as its own program, never built in),
+overheating (Spoke-Sincere reads the sensors, Vigil judges), storage space.
+
+## Calling it
+
+```
+vigil check --target D:\ --json result.json     # a switched-off Windows on drive D:
+vigil check --live --json -                     # this PC, JSON on the screen
+vigil check --target D:\ --known way.rustdesk   # a program the caller set up itself is marked Known
+```
+
+Exit codes: `0` nothing to look at, `1` some "Look at this", `2` some "Suspicious", `10` could not run.
+The JSON holds `mode`, `target`, `at`, `exitCode`, `notes` (what could not be read) and `findings`
+(`id`, `area`, `mark`, `title`, `reason`, `where`, `source`).
+
+Roda uses the class library `Spoke.Vigil.Core` directly (`VigilRunner.Run(new LiveTarget())`).
+
+Offline, Vigil copies each registry hive (and its change logs) to a scratch folder and reads the copy.
+The target is never written to.
+
+## Build and test
+
+```
+dotnet test SpokeVigil.slnx
+.\Publish-Vigil.ps1            # vigil.exe: self-contained .NET 10, one file, runs where no .NET is installed
+```
+
+The tests build a fake offline Windows in a temp folder, with real registry hive files, and check every finding.
+`git config core.hooksPath .githooks` turns on the commit and push checks (build, then tests).
+
+## Data rules
+
+No entry is made up. Every list entry carries the public page it comes from. What could not be sourced is
+in `docs/*-notfound.txt`. Some sources are old removal guides or third-party pages; the entry says so in `sourceNote`.
+
+## Licence
+
+Apache-2.0 (see `LICENSE`). Third-party parts: `THIRD-PARTY-NOTICES.md`.

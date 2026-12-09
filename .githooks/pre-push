@@ -1,0 +1,4 @@
+#!/bin/sh
+# Tests must pass before anything is pushed (no CI on private repos).
+dotnet test SpokeVigil.slnx -v q --nologo || { echo "pre-push: tests failed, nothing pushed" >&2; exit 1; }
+exit 0
