@@ -15,6 +15,7 @@ public static class Cli
 
         string? target = null, json = null;
         var live = false;
+        var names = false;
         var known = new List<string>();
         for (var i = 1; i < args.Length; i++)
         {
@@ -24,6 +25,7 @@ public static class Cli
                 case "--json" when i + 1 < args.Length: json = args[++i]; break;
                 case "--known" when i + 1 < args.Length: known.Add(args[++i]); break;
                 case "--live": live = true; break;
+                case "--names": names = true; break;
                 default: stderr.WriteLine("Unknown or incomplete option: " + args[i] + "\n" + Usage); return CouldNotRun; }
         }
         if (live == (target != null)) { stderr.WriteLine("Give exactly one of --target <drive> or --live.\n" + Usage); return CouldNotRun; }
@@ -31,7 +33,12 @@ public static class Cli
         try
         {
             VigilReport report;
-            if (live) report = VigilRunner.Run(new LiveTarget(), knownIds: known);
+            if (names && !live) { stderr.WriteLine("--names only works with --live.\n" + Usage); return CouldNotRun; }
+            if (live)
+            {
+                var resolver = names ? DnsNames.Create(TimeSpan.FromSeconds(2)) : null;
+                report = VigilRunner.Run(new LiveTarget(), VigilRunner.DefaultChecks(resolver), known);
+            }
             else { using var t = new OfflineTarget(target!); report = VigilRunner.Run(t, knownIds: known); }
 
             var text = VigilRunner.ToJson(report);
@@ -48,7 +55,8 @@ public static class Cli
 
     private const string Usage =
         "Usage: vigil check --target <drive> [--json <file>] [--known <id>]...\n" +
-        "       vigil check --live [--json <file>] [--known <id>]...\n" +
+        "       vigil check --live [--names] [--json <file>] [--known <id>]...\n" +
+        "--names looks up a name for each remote address (asks the internet; live only).\n" +
         "JSON goes to the file, or to the screen when --json is - or left out.\n" +
         "Exit codes: 0 nothing to look at, 1 some \"Look at this\", 2 some \"Suspicious\", 10 could not run.";
 }

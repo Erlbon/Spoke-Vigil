@@ -14,7 +14,14 @@ Vigil is an engine for [Roda](https://github.com/Erlbon/Roda) (live, on the runn
 | Ways into this PC (2501B) | remote-control programs, Remote Desktop, an SSH server, Tailscale, shared folders | `remote-access-list.json`, every entry with its public source |
 | Added root certificates (2502A) | trusted roots that are not in Microsoft's own list, for the PC and each user | `windows-roots.json` (545 thumbprints, from `certutil -generateSSTFromWU`) |
 
-Not yet: the live watcher (2503C), the Startup doctor port, viruses (ClamAV is called as its own program, never built in),
+Live only (skipped on an offline target; `--live`, or Roda in-process):
+
+| Check | What it does |
+|---|---|
+| Virus protection (2504A) | which antivirus Windows reports, real-time on or off, age of the definitions (Defender's own date; for other products only their "out of date" flag). "Look at this" if off or more than 7 days old. Read from Security Center; the `productState` bit layout is community-documented, not Microsoft's |
+| Internet connections (2505A) | programs with open TCP connections: program file, where to, signed or not (WinVerifyTrust, embedded signature or Windows catalog, no online revocation lookup). Unsigned = "Look at this". `--names` adds a reverse-DNS name (asks the internet). Country is "not found": Vigil has no address-to-country list |
+
+Not yet: the live watcher (2503C, Roda's side), the Startup doctor port, viruses (ClamAV is called as its own program, never built in),
 overheating (Spoke-Sincere reads the sensors, Vigil judges), storage space.
 
 ## Calling it
