@@ -40,6 +40,9 @@ public interface ICheck
     IEnumerable<Finding> Run(IWindowsTarget target, CheckContext context);
 }
 
+/// <summary>Marks a check that reads the running PC only (processes, connections, Security Center); the runner skips it offline.</summary>
+public interface ILiveCheck { }
+
 /// <summary>Options and a place for a check to say what it could not read.</summary>
 public sealed class CheckContext
 {
