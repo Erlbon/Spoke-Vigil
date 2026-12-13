@@ -12,7 +12,7 @@ Vigil is an engine for [Roda](https://github.com/Erlbon/Roda) (live, on the runn
 |---|---|---|
 | Known monitoring programs (2500A) | keyloggers, "employee" and "parental" monitors, stalkerware | `src/Spoke.Vigil.Core/Data/monitoring-list.json`, every entry with its public source |
 | Ways into this PC (2501B) | remote-control programs, Remote Desktop, an SSH server, Tailscale, shared folders | `remote-access-list.json`, every entry with its public source |
-| Added root certificates (2502A) | trusted roots that are not in Microsoft's own list, for the PC and each user | `windows-roots.json` (545 thumbprints, from `certutil -generateSSTFromWU`) |
+| Added root certificates (2502A) | trusted roots that are not in Microsoft's own list, for the PC and each user | `windows-roots.json` (545 thumbprints, from `certutil -generateSSTFromWU`; regenerate freely) and `windows-required-roots.json` (the 12 roots Microsoft says Windows requires, kept by hand) |
 
 Live only (skipped on an offline target; `--live`, or Roda in-process):
 

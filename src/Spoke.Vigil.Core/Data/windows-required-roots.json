@@ -1,0 +1,22 @@
+{
+    // Kept by hand, apart from windows-roots.json, so regenerating that file cannot lose these.
+    // The rows are Microsoft's page ("Necessary and trusted root certificates", both tables, KB 293781), in its order.
+    // The page gives no thumbprints: each was read from the certificate in a Windows 11 machine ROOT store that
+    // matches the row's name, serial number and expiry date.
+    "source": "https://learn.microsoft.com/en-us/troubleshoot/windows-server/certificates-and-public-key-infrastructure-pki/trusted-root-certificates-are-required",
+    "generated": "2026-12-13",
+    "thumbprints": [
+        "A43489159A520F0D93D032CCAF37E7FE20A8B419", // Microsoft Root Authority, serial 00c1008b3c3c8811d13ef663ecdf40
+        "CDD4EEAE6000AC7F40C3802C171E30148030C072", // Microsoft Root Certificate Authority, serial 79ad16a14aa0a5ad4c7358f407132e65
+        "3B1EFD3A66EA28B16697394703A72CA340A05BD5", // Microsoft Root Certificate Authority 2010, serial 28cc3a25bfba44ac449a9b586b4339aa
+        "8F43288AD272F3103B6FB1428485EA3014C0BCFE", // Microsoft Root Certificate Authority 2011, serial 3f8bc8b5fc9fb29643b569d66c42e144
+        "245C97DF7514E7CF2DF8BE72AE957B9E04741E85", // Microsoft Timestamp Root (Copyright (c) 1997 Microsoft Corp.), serial 01
+        "7F88CD7223F3C813818C994614A89C99FA3B5247", // Microsoft Authenticode(tm) Root Authority, serial 01
+        "18F7C1FCC3090203FD5BAA2F861A754976C8DD25", // VeriSign Time Stamping CA, serial 4a19d2388c82591ca55d735f155ddca3
+        "BE36A4562FB2EE05DBB3D32323ADF445084ED656", // Thawte Timestamping CA, serial 00
+        "92B46C76E13054E104F230517E6E504D43AB10B5", // Symantec Enterprise Mobile Root for Microsoft, serial 0f6b552f9ebf907b0f6629a9bdf4d8ce
+        "06F1AA330B927B753A40E68CDF22E34BCBEF3352", // Microsoft ECC Product Root Certificate Authority 2018, serial 14982666dc7ccd8f4053677bb999ec85
+        "31F9FC8BA3805986B721EA7295C65B3A44534274", // Microsoft ECC TS Root Certificate Authority 2018, serial 153875e1647ed1b047b4efaf41128245
+        "0119E81BE9A14CD8E22F40AC118C687ECBA3F4D8"  // Microsoft Time Stamp Root Certificate Authority 2014, serial 2fd67a432293329045e953343ee27466
+    ]
+}

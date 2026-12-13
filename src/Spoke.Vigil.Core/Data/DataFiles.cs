@@ -59,7 +59,15 @@ public static class DataFiles
 
     public static List<MonitoringEntry> MonitoringList() => Load<List<MonitoringEntry>>("monitoring-list.json") ?? new();
     public static List<RemoteAccessEntry> RemoteAccessList() => Load<List<RemoteAccessEntry>>("remote-access-list.json") ?? new();
-    public static WindowsRoots WindowsRootList() => Load<WindowsRoots>("windows-roots.json") ?? new();
+
+    /// <summary>Microsoft's Windows Update list plus the roots Windows itself requires, which that list does not all hold.</summary>
+    public static WindowsRoots WindowsRootList()
+    {
+        var roots = Load<WindowsRoots>("windows-roots.json") ?? new();
+        var required = Load<WindowsRoots>("windows-required-roots.json") ?? new();
+        roots.Thumbprints = roots.Thumbprints.Union(required.Thumbprints).ToList();
+        return roots;
+    }
 
     public static T? Parse<T>(string json) => JsonSerializer.Deserialize<T>(json, Options);
 

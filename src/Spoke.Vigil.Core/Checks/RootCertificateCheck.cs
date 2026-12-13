@@ -4,8 +4,9 @@ namespace Spoke.Vigil;
 
 /// <summary>
 /// 2502A: trusted root certificates that are not in Windows' own set, for the PC and for each user.
-/// "Windows' own set" is Microsoft's list of trusted roots (data file windows-roots.json). Roots that companies
-/// add on purpose are marked "Look at this", not "Suspicious": the person decides.
+/// "Windows' own set" is Microsoft's list of trusted roots (data files windows-roots.json and
+/// windows-required-roots.json). Roots that companies add on purpose are marked "Look at this",
+/// not "Suspicious": the person decides.
 /// </summary>
 public sealed class RootCertificateCheck : ICheck
 {

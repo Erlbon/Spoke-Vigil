@@ -33,6 +33,9 @@ public class DataTests
         Assert.True(roots.Thumbprints.Count > 100);
         Assert.All(roots.Thumbprints, t => Assert.Matches("^[0-9A-F]{40}$", t));
         Assert.Contains("certutil", roots.Source);
+        // Windows' own old roots, on every clean Windows but not in the certutil list: no false alarm for them.
+        Assert.Contains("7F88CD7223F3C813818C994614A89C99FA3B5247", roots.Thumbprints);
+        Assert.Contains("245C97DF7514E7CF2DF8BE72AE957B9E04741E85", roots.Thumbprints);
     }
 }
 
