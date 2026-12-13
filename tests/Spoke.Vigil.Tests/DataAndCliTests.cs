@@ -62,12 +62,21 @@ public class CliTests
     }
 
     [Fact]
-    public void Offline_check_on_a_clean_tree_returns_0_and_prints_json_to_the_screen()
+    public void Offline_check_on_a_clean_tree_finds_nothing_but_the_real_drive_space_and_prints_json_to_the_screen()
     {
         using var w = new FakeWindows(sample: false);
         var (code, stdout, _) = Run("check", "--target", w.Root);
-        Assert.Equal(0, code);
-        Assert.Contains("\"findings\": []", stdout);
+
+        // The fake tree sits on a real drive, and the disk-space check judges that drive's real free space,
+        // so a nearly full build PC gets a storage finding here. Expect exactly what that check says, nothing else.
+        var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(w.Root))!);
+        var space = DiskSpaceCheck.Judge(new DriveReading(drive.Name, drive.AvailableFreeSpace, drive.TotalSize));
+        var expected = space == null ? 0 : space.Mark == Mark.Suspicious ? 2 : 1;
+
+        using var doc = System.Text.Json.JsonDocument.Parse(stdout);
+        var ids = doc.RootElement.GetProperty("findings").EnumerateArray().Select(f => f.GetProperty("id").GetString()).ToList();
+        Assert.Equal(space == null ? new List<string?>() : new List<string?> { space.Id }, ids);
+        Assert.Equal(expected, code);
     }
 
     [Fact]
