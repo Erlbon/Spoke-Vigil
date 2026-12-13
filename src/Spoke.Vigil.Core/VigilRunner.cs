@@ -11,6 +11,7 @@ public static class VigilRunner
         new WaysIntoPcCheck(),      // first: the section at the top of the results (2501B)
         new KnownMonitoringCheck(), // 2500A
         new RootCertificateCheck(), // 2502A
+        new DiskSpaceCheck(),       // 1769 & 2506A, live and offline
         new AntivirusCheck(),       // 2504A, live only
         new ConnectionsCheck(new WindowsConnectionSource(), new WinTrustChecker(), addressNames), // 2505A, live only
     };
