@@ -149,7 +149,7 @@ public sealed partial class StartupCheck
                         if (loc is 5 or 10) continue;
                         var name = ExtensionName(verDir, man);
                         if (name.Length == 0) name = id;
-                        var e = new Entry { Category = BrowserCategory, Where = who + ", extension", Name = name, Command = "extension " + id, File = dir };
+                        var e = new Entry { Category = BrowserCategory, Where = who + ", extension", Name = name, Command = "extension " + id, File = dir, Off = new TurnOffKey("extension-folder", dir) };
                         var store = FromStore(Str(Prop(man, "update_url"))) || Bool(Prop(st, "from_webstore")) == true;
                         if (loc == 4) e.Add(2, "Loaded unpacked from a folder (developer mode), not installed from a store.");
                         else if (!store) e.Add(2, "Not from the Chrome Web Store or Edge Add-ons (its update address points elsewhere, or it has none).");
@@ -230,7 +230,7 @@ public sealed partial class StartupCheck
                         var name = Str(Prop(Prop(a, "defaultLocale"), "name"));
                         if (name.Length == 0) name = id;
                         var path = s.Facts.Expand(Str(Prop(a, "path")), u.ProfileDir);
-                        var e = new Entry { Category = BrowserCategory, Where = who + ", extension", Name = name, Command = "extension " + id, File = path };
+                        var e = new Entry { Category = BrowserCategory, Where = who + ", extension", Name = name, Command = "extension " + id, File = path, Off = new TurnOffKey("extension-file", path) };
                         if (Regex.IsMatch(Str(Prop(a, "sourceURI")), @"^https://(addons\.mozilla\.org|addons\.cdn\.mozilla\.net|archive\.mozilla\.org/pub/system-addons)/")) e.Add(0, "From Mozilla's own add-on servers.");
                         else e.Add(1, "Not installed from addons.mozilla.org (installed by a program, or from a file).");
                         if (loc != "app-profile") e.Add(1, "Installed from outside the profile (" + loc + "), usually by another program.");
@@ -350,7 +350,7 @@ public sealed partial class StartupCheck
             var pac = u.Hive.GetValue(kp, "AutoConfigURL") as string ?? "";
             if (enabled && srv.Length > 0)
             {
-                var e = new Entry { Category = ProxyCategory, Where = "Windows proxy, " + Label(u), Name = "Proxy server", Command = srv };
+                var e = new Entry { Category = ProxyCategory, Where = "Windows proxy, " + Label(u), Name = "Proxy server", Command = srv, Off = new TurnOffKey("proxy", @"HKCU\" + kp, "ProxyEnable") };
                 e.Add(2, "Web traffic goes through a proxy. Fine in some companies; adware uses this to watch or change pages.");
                 if (Regex.IsMatch(srv, @"^(127\.|localhost|\[?::1)", RegexOptions.IgnoreCase))
                     e.Add(0, "The proxy is a program on this PC itself (some security and developer tools do this too).");
@@ -358,7 +358,7 @@ public sealed partial class StartupCheck
             }
             if (pac.Length > 0)
             {
-                var e = new Entry { Category = ProxyCategory, Where = "Windows proxy script, " + Label(u), Name = "Proxy script (PAC)", Command = pac };
+                var e = new Entry { Category = ProxyCategory, Where = "Windows proxy script, " + Label(u), Name = "Proxy script (PAC)", Command = pac, Off = new TurnOffKey("proxy", @"HKCU\" + kp, "AutoConfigURL") };
                 e.Add(2, "A proxy script decides where web traffic goes. Fine in some companies; adware uses this.");
                 s.Entries.Add(e);
             }
