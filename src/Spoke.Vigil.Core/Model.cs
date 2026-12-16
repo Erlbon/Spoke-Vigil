@@ -20,7 +20,15 @@ public sealed record Finding(
     string Title,
     string Reason,      // plain words
     string? Where,      // the path, service or registry key that was seen (target-relative)
-    string? Source);    // the public page behind a list entry, when there is one
+    string? Source,     // the public page behind a list entry, when there is one
+    TurnOffKey? Off = null);  // for a startup entry on a live PC: what a caller needs to switch it off (Vigil itself never writes)
+
+/// <summary>
+/// Where a startup entry lives, so a caller can switch it off and undo that. Kind is "run-value" (Where is the
+/// registry key, "HKLM\SOFTWARE\..." or "HKCU\Software\...", Name the value), "startup-file" (Where the file),
+/// "service" (Where the service name, Name its Start value now) or "task" (Where the task's path).
+/// </summary>
+public sealed record TurnOffKey(string Kind, string Where, string? Name = null);
 
 public sealed record VigilReport(
     string Mode,                    // "offline" or "live"

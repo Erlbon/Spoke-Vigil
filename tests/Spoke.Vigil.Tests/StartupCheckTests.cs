@@ -22,7 +22,7 @@ public sealed class StartupCheckTests : IDisposable
 
     private sealed class FakeTarget : IWindowsTarget
     {
-        public bool IsLive => false;
+        public bool IsLive { get; init; }
         public string Description => "test";
         public string Root { get; init; } = "";
         public IRegistryView? Software { get; init; }
@@ -69,11 +69,13 @@ public sealed class StartupCheckTests : IDisposable
         return p;
     }
 
+    private bool _live;
+
     private List<Finding> Scan(bool includeFine = false, params string[] known)
     {
         var target = new FakeTarget
         {
-            Root = _root, Software = _sw, System = _sys,
+            IsLive = _live, Root = _root, Software = _sw, System = _sys,
             Users = new[] { new UserProfile("bob", Path.Combine(_root, "Users", "bob"), _user) },
         };
         var ctx = new CheckContext { KnownIds = new HashSet<string>(known, StringComparer.OrdinalIgnoreCase) };
@@ -89,6 +91,22 @@ public sealed class StartupCheckTests : IDisposable
         Assert.Equal(Mark.LookAtThis, f.Mark);
         Assert.Contains("any program can write to", f.Reason);
         Assert.Contains("Not signed", f.Reason);
+    }
+
+    [Fact]
+    public void OnALivePc_anEntryCarriesWhatACallerNeedsToTurnItOff_andOfflineItDoesNot()
+    {
+        File_(@"Users\bob\AppData\Roaming\Helper\helper.exe");
+        _user.Set(@"Software\" + Run, "Helper", @"%APPDATA%\Helper\helper.exe");
+        _sw.Set(Run, "Machine one", @"%ProgramFiles%\Gone\gone.exe");
+        Assert.All(Scan(), f => Assert.Null(f.Off));
+
+        _live = true;
+        var all = Scan();
+        var user = Assert.Single(all, f => f.Title.StartsWith("Helper"));
+        Assert.Equal(new TurnOffKey("run-value", @"HKCU\Software\" + Run, "Helper"), user.Off);
+        var machine = Assert.Single(all, f => f.Title.StartsWith("Machine one"));
+        Assert.Equal(new TurnOffKey("run-value", @"HKLM\SOFTWARE\" + Run, "Machine one"), machine.Off);
     }
 
     [Fact]
