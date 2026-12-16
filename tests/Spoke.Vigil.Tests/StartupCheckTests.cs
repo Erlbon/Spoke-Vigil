@@ -26,7 +26,7 @@ public sealed class StartupCheckTests : IDisposable
         public string Description => "test";
         public string Root { get; init; } = "";
         public IRegistryView? Software { get; init; }
-        public IRegistryView? System => null;
+        public IRegistryView? System { get; init; }
         public IReadOnlyList<UserProfile> Users { get; init; } = Array.Empty<UserProfile>();
         public IReadOnlyList<string> Problems => Array.Empty<string>();
     }
@@ -41,6 +41,7 @@ public sealed class StartupCheckTests : IDisposable
     private readonly string _root;
     private readonly FakeRegistry _sw = new();
     private readonly FakeRegistry _user = new();
+    private readonly FakeRegistry _sys = new();
     private readonly FakeSig _sig = new();
 
     private const string Run = @"Microsoft\Windows\CurrentVersion\Run";
@@ -72,7 +73,7 @@ public sealed class StartupCheckTests : IDisposable
     {
         var target = new FakeTarget
         {
-            Root = _root, Software = _sw,
+            Root = _root, Software = _sw, System = _sys,
             Users = new[] { new UserProfile("bob", Path.Combine(_root, "Users", "bob"), _user) },
         };
         var ctx = new CheckContext { KnownIds = new HashSet<string>(known, StringComparer.OrdinalIgnoreCase) };
@@ -157,6 +158,70 @@ public sealed class StartupCheckTests : IDisposable
         var f = Assert.Single(Scan());
         Assert.Equal("Startup folder, user bob", f.Where!.Split(':')[0]);
         Assert.Equal(Mark.LookAtThis, f.Mark);
+    }
+
+    private void Service(string name, int start, string image, int type = 0x10)
+    {
+        var key = @"CurrentControlSet\Services\" + name;
+        _sys.Set(key, "Start", start);
+        _sys.Set(key, "Type", type);
+        _sys.Set(key, "ImagePath", image);
+    }
+
+    [Fact]
+    public void Service_startingByItselfFromAUserFolder_isLookAtThis_andManualOnesAreSkipped()
+    {
+        File_(@"Program Files\Sync\sync.exe");
+        Service("SyncSvc", 2, @"%ProgramFiles%\Sync\sync.exe");
+        Service("ManualSvc", 3, @"%ProgramFiles%\Sync\sync.exe");
+        var f = Assert.Single(Scan());
+        Assert.Equal(Mark.LookAtThis, f.Mark);
+        Assert.Contains("SyncSvc", f.Title);
+        Assert.Contains("starts automatic", f.Where);
+    }
+
+    [Fact]
+    public void Service_underSvchost_isJudgedByItsServiceDll()
+    {
+        File_(@"Windows\System32\svchost.exe");
+        File_(@"Program Files\Evil\evil.dll");
+        Service("Hosted", 2, @"%SystemRoot%\System32\svchost.exe -k netsvcs", 0x20);
+        _sys.Set(@"CurrentControlSet\Services\Hosted\Parameters", "ServiceDll", @"%ProgramFiles%\Evil\evil.dll");
+        var f = Assert.Single(Scan());
+        Assert.Equal(Mark.LookAtThis, f.Mark);
+        Assert.Contains("Not signed", f.Reason);
+    }
+
+    private void Task(string name, string xml)
+    {
+        var p = Path.Combine(_root, @"Windows\System32\Tasks", name);
+        Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+        File.WriteAllText(p, "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Task xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">" + xml + "</Task>", System.Text.Encoding.Unicode);
+    }
+
+    [Fact]
+    public void Task_hiddenAndRepeatingFromAUserFolder_isListedWithItsReasons_andADisabledTaskIsNot()
+    {
+        File_(@"Program Files\Upd\upd.exe");
+        Task("Updater", "<Triggers><LogonTrigger/><TimeTrigger><Repetition><Interval>PT5M</Interval></Repetition></TimeTrigger></Triggers>" +
+            "<Settings><Hidden>true</Hidden></Settings>" +
+            "<Actions><Exec><Command>%ProgramFiles%\\Upd\\upd.exe</Command></Exec></Actions>");
+        Task("Off", "<Settings><Enabled>false</Enabled></Settings><Actions><Exec><Command>%ProgramFiles%\\Upd\\upd.exe</Command></Exec></Actions>");
+        var f = Assert.Single(Scan());
+        Assert.Equal(Mark.Suspicious, f.Mark);   // unsigned + repeats every 5 minutes + hidden
+        Assert.Contains("Repeats every 5 minutes", f.Reason);
+        Assert.Contains("hidden in the Task Scheduler", f.Reason);
+        Assert.Equal(@"Task \Updater", f.Where!.Split(':')[0]);
+    }
+
+    [Fact]
+    public void Task_thatOnlyTheRegistryKnows_isLookAtThis()
+    {
+        _sw.Set(@"Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tasks\{1234}", "Path", @"\Ghost");
+        Directory.CreateDirectory(Path.Combine(_root, @"Windows\System32\Tasks"));
+        var f = Assert.Single(Scan());
+        Assert.Equal(Mark.LookAtThis, f.Mark);
+        Assert.Contains("task file is missing", f.Reason);
     }
 
     [Fact]

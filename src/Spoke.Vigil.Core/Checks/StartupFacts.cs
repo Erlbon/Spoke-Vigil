@@ -10,6 +10,7 @@ public sealed class FileFacts
 {
     public string Path { get; init; } = "";
     public bool Exists { get; set; }
+    public bool IsDir { get; set; }
     /// <summary>"windows", "programs", "user" (AppData, Temp, ProgramData...), "other", or "away" (another drive).</summary>
     public string Place { get; set; } = "other";
     public DateTime? Created { get; set; }
@@ -45,6 +46,23 @@ public sealed class StartupFacts
     }
 
     public string Root => _root;
+
+    /// <summary>A program that runs other code (powershell, cmd, rundll32 ...).</summary>
+    public static bool IsHostProgram(string file) => Array.IndexOf(HostExe, System.IO.Path.GetFileName(file).ToLowerInvariant()) >= 0;
+
+    [System.Runtime.InteropServices.DllImport("shlwapi.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int SHLoadIndirectString(string source, StringBuilder buffer, uint size, IntPtr reserved);
+
+    /// <summary>A text from a Windows file's string table (Windows finds its .mui beside it); empty when it cannot be read.</summary>
+    public static string ResourceText(string file, int id)
+    {
+        try
+        {
+            var sb = new StringBuilder(512);
+            return SHLoadIndirectString("@" + file + "," + id, sb, 512, IntPtr.Zero) == 0 ? sb.ToString().Trim() : "";
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return ""; }
+    }
 
     public string Rel(string path) => path.StartsWith(_root, StringComparison.OrdinalIgnoreCase) ? path.Substring(_root.Length) : path;
 
@@ -255,7 +273,7 @@ public sealed class StartupFacts
                 FileSystemInfo it = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
                 if (it.Exists)
                 {
-                    f.Exists = true; f.Created = it.CreationTime;
+                    f.Exists = true; f.IsDir = it is DirectoryInfo; f.Created = it.CreationTime;
                     if (it is FileInfo)
                     {
                         try { f.Company = System.Diagnostics.FileVersionInfo.GetVersionInfo(path).CompanyName ?? ""; } catch (IOException) { }

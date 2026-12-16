@@ -5,8 +5,8 @@ namespace Spoke.Vigil;
 
 /// <summary>
 /// 2514A: Ianitor's Startup doctor, ported from PowerShell (IanitorStartupScan.ps1): what starts by itself, each with plain-words
-/// reasons and one of three marks (182A). First slice (16 Dec 2026): Run keys, startup folders, Winlogon, IFEO and AppInit DLLs.
-/// Services, scheduled tasks and the browsers follow in later slices; until then the PowerShell doctor still covers them.
+/// reasons and one of three marks (182A). Slice 1 (16 Dec 2026): Run keys, startup folders, Winlogon, IFEO and AppInit DLLs.
+/// Slice 2 (16 Dec 2026): services and drivers, scheduled tasks. The browsers follow; until then the PowerShell doctor covers them.
 /// Reads only. "Turn off" (a change to the target) stays in Ianitor (2514A). Generic facts only (184A): no list of bad names.
 /// </summary>
 public sealed class StartupCheck : ICheck
@@ -18,6 +18,8 @@ public sealed class StartupCheck : ICheck
     private const string WinlogonCategory = "Sign-in settings (Winlogon)";
     private const string IfeoCategory = "Program hijacks (IFEO: a program replaced by another)";
     private const string AppInitCategory = "AppInit DLLs (code loaded into other programs)";
+    private const string ServicesCategory = "Services and drivers";
+    private const string TaskCategory = "Scheduled tasks";
 
     private static readonly (string Key, string Label)[] RunKeys =
     {
@@ -60,7 +62,7 @@ public sealed class StartupCheck : ICheck
 
     private sealed class Entry
     {
-        public string Category = "", Where = "", Name = "", Command = "";
+        public string Category = "", Where = "", Name = "", Command = "", File = "";
         public int Score;
         public readonly List<string> Reasons = new();
         public readonly List<string> Notes = new();
@@ -78,6 +80,8 @@ public sealed class StartupCheck : ICheck
         public required StartupFacts Facts;
         public required CheckContext Ctx;
         public readonly List<Entry> Entries = new();
+        public readonly Dictionary<string, string> Texts = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, string> Com = new(StringComparer.OrdinalIgnoreCase);
         private DateTime? _install; private bool _installRead;
 
         public DateTime? InstallDate()
@@ -105,6 +109,8 @@ public sealed class StartupCheck : ICheck
         ReadWinlogon(scan);
         ReadIfeo(scan);
         ReadAppInit(scan);
+        ReadServices(scan);
+        ReadTasks(scan);
 
         foreach (var e in scan.Entries)
         {
@@ -132,6 +138,7 @@ public sealed class StartupCheck : ICheck
 
     private static void AddFileReasons(Scan s, Entry e, string file, string cmdArgs)
     {
+        e.File = file;
         var leaf = ""; try { leaf = Path.GetFileName(file); } catch (ArgumentException) { }
         var f = s.Facts.Facts(file);
         if (f.Place == "away") { e.Add(0, "On another drive (" + file.Substring(0, Math.Min(3, file.Length)) + "), not checked from here."); return; }
@@ -383,6 +390,181 @@ public sealed class StartupCheck : ICheck
             var e = AddCommandEntry(s, IfeoCategory, "When " + prog + " closes, this starts", prog, mp, null);
             e.Add(2, "Starts this program whenever " + prog + " closes (SilentProcessExit).");
         }
+    }
+
+    private static void ReadServices(Scan s)
+    {
+        var sys = s.Target.System;
+        if (sys == null) return;
+        const string services = @"CurrentControlSet\Services";
+        var names = sys.SubKeyNames(services);
+        if (names.Count == 0) { s.Ctx.Notes.Add("No services list found in the SYSTEM registry."); return; }
+        foreach (var svc in names)
+        {
+            var key = services + "\\" + svc;
+            if (sys.GetValue(key, "Start") is not int start || sys.GetValue(key, "Type") is not int type) continue;
+            if (start > 2) continue;                                  // only what starts by itself
+            var drv = (type & 0x3) != 0;
+            var img = sys.GetValue(key, "ImagePath") as string ?? "";
+            if (img.Length == 0 && drv) img = @"System32\drivers\" + svc + ".sys";
+            if (img.Length == 0) continue;
+            string file, argv = "";
+            if (drv) file = s.Facts.Expand(img, null);
+            else { var sc = s.Facts.Split(img, null); file = sc.File; argv = sc.Args; }
+            // svchost services: the real code is the ServiceDll
+            if (Path.GetFileName(file).Equals("svchost.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                var dll = sys.GetValue(key + @"\Parameters", "ServiceDll") as string ?? sys.GetValue(key, "ServiceDll") as string;
+                if (!string.IsNullOrEmpty(dll)) { file = s.Facts.Expand(dll, null); argv = ""; }
+            }
+            var dn = sys.GetValue(key, "DisplayName") as string ?? "";
+            dn = dn.Length == 0 || dn.StartsWith('@') ? svc : dn + " (" + svc + ")";
+            var startText = start == 0 ? "at boot (driver)" : start == 1 ? "with the system (driver)"
+                : sys.GetValue(key, "DelayedAutostart") is int d && d == 1 ? "automatic, delayed" : "automatic";
+            var e = new Entry { Category = ServicesCategory, Where = (drv ? "Driver" : "Service") + ", starts " + startText, Name = dn, Command = img };
+            AddFileReasons(s, e, file, argv);
+            var kt = sys.LastWriteUtc(key)?.ToLocalTime();
+            if (kt > DateTime.Now.AddDays(-NewDays) && !string.Join(" ", e.Reasons.Concat(e.Notes)).Contains("New:") && !e.Notes.Any(n => n.StartsWith("Made when")))
+                e.Add(0, "Its settings changed on " + kt.Value.ToString("d MMM yyyy", CultureInfo.InvariantCulture) + ".");
+            s.Entries.Add(e);
+        }
+    }
+
+    private static string? Local(System.Xml.Linq.XElement? e) => e?.Value;
+
+    private static IEnumerable<System.Xml.Linq.XElement> Kids(System.Xml.Linq.XElement? parent, string name)
+        => parent?.Elements().Where(x => x.Name.LocalName == name) ?? Enumerable.Empty<System.Xml.Linq.XElement>();
+
+    private static System.Xml.Linq.XElement? Child(System.Xml.Linq.XElement? parent, string name) => Kids(parent, name).FirstOrDefault();
+
+    private static void ReadTasks(Scan s)
+    {
+        var dir = Path.Combine(s.Facts.Root, @"Windows\System32\Tasks");
+        if (!Directory.Exists(dir)) return;
+        var sw = s.Target.Software;
+        const string cache = @"Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache";
+        var hasTree = sw != null && sw.KeyExists(cache + @"\Tree");
+        List<string> files;
+        // folders that cannot be read are skipped, not fatal
+        try { files = Directory.EnumerateFiles(dir, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 }).ToList(); }
+        catch (IOException ex)
+        {
+            s.Ctx.Notes.Add("Could not list the scheduled tasks (" + ex.Message + ").");
+            return;
+        }
+        if (s.Target.IsLive && !new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent())
+                .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
+            s.Ctx.Notes.Add("Scheduled tasks: some task folders can only be read as administrator, so this list may be incomplete.");
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in files)
+        {
+            var rel = file.Substring(dir.Length).TrimStart('\\');
+            seen.Add("\\" + rel);
+            var e = new Entry { Category = TaskCategory, Where = "Task \\" + rel, Name = Path.GetFileName(file) };
+            System.Xml.Linq.XDocument? x = null;
+            try { x = System.Xml.Linq.XDocument.Load(file); }
+            catch (Exception ex) when (ex is System.Xml.XmlException or IOException or UnauthorizedAccessException) { }
+            if (x?.Root == null) { e.Add(1, "The task file could not be read as a task."); s.Entries.Add(e); continue; }
+            var root = x.Root;
+            var settings = Child(root, "Settings");
+            if (Local(Child(settings, "Enabled")) == "false") continue;      // already off
+            var actions = Child(root, "Actions");
+            var execs = Kids(actions, "Exec").ToList();
+            var com = Kids(actions, "ComHandler").ToList();
+            var registered = !hasTree || sw!.GetValue(cache + @"\Tree\" + rel, "Id") != null;
+            if (execs.Count == 0)
+            {
+                if (com.Count == 0) continue;
+                var cid = Local(Child(com[0], "ClassId"))?.Trim() ?? "";
+                e.Command = "COM handler " + com[0].Value.Trim();
+                var comFile = ComFile(s, cid);
+                if (comFile.Length > 0)
+                {
+                    e.Add(0, "Runs a COM handler (a component, not a program); the file below is the one it loads.");
+                    AddFileReasons(s, e, comFile, "");
+                }
+                else e.Add(0, "Runs a COM handler (a component, not a program); its file is not registered in this Windows.");
+            }
+            else
+            {
+                var ex = execs[0];
+                var cmd = Local(Child(ex, "Command")) ?? "";
+                var argv = Local(Child(ex, "Arguments")) ?? "";
+                e.Command = (cmd + " " + argv).Trim();
+                var sc = s.Facts.Split("\"" + cmd.Trim('"') + "\" " + argv, null);
+                AddFileReasons(s, e, sc.File, sc.Args);
+                if (execs.Count > 1) e.Add(0, "Has " + execs.Count + " actions; the first is shown.");
+            }
+            var triggers = Child(root, "Triggers");
+            var trig = new List<string>();
+            if (Child(triggers, "LogonTrigger") != null) trig.Add("at sign-in");
+            if (Child(triggers, "BootTrigger") != null) trig.Add("at start-up");
+            var interval = triggers?.Descendants().Where(d => d.Name.LocalName == "Repetition").Select(r => Local(Child(r, "Interval"))).FirstOrDefault(v => v != null);
+            if (interval != null)
+            {
+                var m = Regex.Match(interval, @"^PT?(?:(\d+)H)?(?:(\d+)M)?");
+                var mins = 0;
+                if (m.Success) { if (m.Groups[1].Value.Length > 0) mins += 60 * int.Parse(m.Groups[1].Value); if (m.Groups[2].Value.Length > 0) mins += int.Parse(m.Groups[2].Value); }
+                if (mins > 0 && mins <= 15) e.Add(1, "Repeats every " + mins + " minutes."); else if (mins > 0) trig.Add("every " + mins + " minutes");
+            }
+            if (trig.Count > 0) e.Add(0, "Runs " + string.Join(", ", trig) + ".");
+            if (Local(Child(settings, "Hidden")) == "true")
+            {
+                // 240A: hidden counts only when the file it starts is not a Microsoft file in the Windows folder
+                var hf = e.File.Length > 0 ? s.Facts.Facts(e.File) : null;
+                var hostRun = e.File.Length > 0 && StartupFacts.IsHostProgram(e.File);
+                if (hf != null && hf.Exists && !hf.IsDir && !hostRun && hf.Place == "windows" && hf.Company.Contains("Microsoft"))
+                    e.Add(0, "Marked hidden in the Task Scheduler (common for Windows' own tasks).");
+                else e.Add(1, "Marked hidden in the Task Scheduler.");
+            }
+            var author = Local(Child(Child(root, "RegistrationInfo"), "Author"));
+            if (!string.IsNullOrEmpty(author)) e.Add(0, "Author: " + IndirectText(s, author) + ".");
+            if (!registered) e.Add(0, "Not registered in the Task Scheduler's registry (it may not run).");
+            s.Entries.Add(e);
+        }
+        // tasks the registry knows but whose file is gone
+        if (sw != null)
+            foreach (var g in sw.SubKeyNames(cache + @"\Tasks"))
+            {
+                var p = sw.GetValue(cache + @"\Tasks\" + g, "Path") as string;
+                if (string.IsNullOrEmpty(p) || seen.Contains(p)) continue;
+                var e = new Entry { Category = TaskCategory, Where = "Task " + p, Name = p.Substring(p.LastIndexOf('\\') + 1), Command = "registry only: " + g };
+                e.Add(1, "Listed in the Task Scheduler's registry, but its task file is missing (left over, or hidden on purpose).");
+                s.Entries.Add(e);
+            }
+    }
+
+    /// <summary>A COM handler's file: Classes\CLSID\{id}\InprocServer32, then LocalServer32, then the 32-bit view; empty when not registered.</summary>
+    private static string ComFile(Scan s, string classId)
+    {
+        if (classId.Length == 0 || s.Target.Software == null) return "";
+        if (s.Com.TryGetValue(classId, out var cached)) return cached;
+        var found = "";
+        foreach (var bp in new[] { @"Classes\CLSID\", @"Wow6432Node\Classes\CLSID\" })
+        {
+            foreach (var srv in new[] { "InprocServer32", "LocalServer32" })
+                if (s.Target.Software.GetValue(bp + classId + "\\" + srv, "") is string v && v.Trim().Length > 0) { found = s.Facts.Split(v, null).Exe; break; }
+            if (found.Length > 0) break;
+        }
+        s.Com[classId] = found;
+        return found;
+    }
+
+    /// <summary>242A: '$(@%SystemRoot%\system32\x.dll,-600)' or '@x.dll,-600' becomes that text, read from the file on the target;
+    /// else 'a Windows file (x.dll)'. Plain text comes back as it is.</summary>
+    private static string IndirectText(Scan s, string text)
+    {
+        var t = text.Trim();
+        var m = Regex.Match(t, @"^(?:\$\()?@([^,]+),\s*(-?\d+)\)?$");
+        if (!m.Success) return text;
+        if (s.Texts.TryGetValue(t, out var cached)) return cached;
+        var file = s.Facts.Split(m.Groups[1].Value, null).Exe;
+        var outText = "";
+        if (file.StartsWith(s.Facts.Root, StringComparison.OrdinalIgnoreCase) && File.Exists(file))
+            outText = StartupFacts.ResourceText(file, int.Parse(m.Groups[2].Value));
+        if (outText.Length == 0) outText = "a Windows file (" + Path.GetFileName(m.Groups[1].Value) + ")";
+        s.Texts[t] = outText;
+        return outText;
     }
 
     private static void ReadAppInit(Scan s)
