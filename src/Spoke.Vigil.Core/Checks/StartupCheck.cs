@@ -64,6 +64,7 @@ public sealed partial class StartupCheck : ICheck
     private sealed class Entry
     {
         public string Category = "", Where = "", Name = "", Command = "", File = "", Advice = "";
+        public TurnOffKey? Off;
         public int Score;
         public readonly List<string> Reasons = new();
         public readonly List<string> Notes = new();
@@ -126,7 +127,7 @@ public sealed partial class StartupCheck : ICheck
             var id = ("startup:" + e.Category + ":" + e.Where + ":" + e.Name).ToLowerInvariant();
             yield return new Finding(
                 id, Area, ctx.KnownIds.Contains(id) ? Mark.Known : mark,
-                e.Name + " starts by itself", reason, e.Where + (e.Command.Length > 0 ? ": " + e.Command : ""), null);
+                e.Name + " starts by itself", reason, e.Where + (e.Command.Length > 0 ? ": " + e.Command : ""), null, scan.Target.IsLive ? e.Off : null);
         }
     }
 
@@ -259,6 +260,7 @@ public sealed partial class StartupCheck : ICheck
                     if (view.GetValue(kp, name) is not string cmd) continue;
                     var nm = name.Length > 0 ? name : "(Default)";
                     var e = AddCommandEntry(s, RunCategory, label + ", " + who, nm, cmd, user?.ProfileDir);
+                    e.Off = new TurnOffKey("run-value", (user == null ? @"HKLM\SOFTWARE\" : @"HKCU\Software\") + key, name);
                     if (nm.StartsWith('!') || nm.StartsWith('*')) e.Add(0, "The name starts with ! or *, so it also runs in Safe mode.");
                 }
             }
@@ -305,7 +307,7 @@ public sealed partial class StartupCheck : ICheck
             {
                 var name = Path.GetFileName(file);
                 if (name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
-                var e = new Entry { Category = FolderCategory, Where = "Startup folder, " + fd.Who, Name = name, Command = file };
+                var e = new Entry { Category = FolderCategory, Where = "Startup folder, " + fd.Who, Name = name, Command = file, Off = new TurnOffKey("startup-file", file) };
                 if (fd.Moved) e.Add(1, "The startup folder was moved to another place in the registry.");
                 if (Path.GetExtension(file).Equals(".lnk", StringComparison.OrdinalIgnoreCase))
                 {
@@ -428,7 +430,7 @@ public sealed partial class StartupCheck : ICheck
             dn = dn.Length == 0 || dn.StartsWith('@') ? svc : dn + " (" + svc + ")";
             var startText = start == 0 ? "at boot (driver)" : start == 1 ? "with the system (driver)"
                 : sys.GetValue(key, "DelayedAutostart") is int d && d == 1 ? "automatic, delayed" : "automatic";
-            var e = new Entry { Category = ServicesCategory, Where = (drv ? "Driver" : "Service") + ", starts " + startText, Name = dn, Command = img };
+            var e = new Entry { Category = ServicesCategory, Where = (drv ? "Driver" : "Service") + ", starts " + startText, Name = dn, Command = img, Off = new TurnOffKey("service", svc, start.ToString(CultureInfo.InvariantCulture)) };
             AddFileReasons(s, e, file, argv);
             var kt = sys.LastWriteUtc(key)?.ToLocalTime();
             if (kt > DateTime.Now.AddDays(-NewDays) && !string.Join(" ", e.Reasons.Concat(e.Notes)).Contains("New:") && !e.Notes.Any(n => n.StartsWith("Made when")))
@@ -467,7 +469,7 @@ public sealed partial class StartupCheck : ICheck
         {
             var rel = file.Substring(dir.Length).TrimStart('\\');
             seen.Add("\\" + rel);
-            var e = new Entry { Category = TaskCategory, Where = "Task \\" + rel, Name = Path.GetFileName(file) };
+            var e = new Entry { Category = TaskCategory, Where = "Task \\" + rel, Name = Path.GetFileName(file), Off = new TurnOffKey("task", "\\" + rel) };
             System.Xml.Linq.XDocument? x = null;
             try { x = System.Xml.Linq.XDocument.Load(file); }
             catch (Exception ex) when (ex is System.Xml.XmlException or IOException or UnauthorizedAccessException) { }
