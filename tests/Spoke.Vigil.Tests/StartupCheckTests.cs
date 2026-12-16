@@ -346,6 +346,29 @@ public sealed class StartupCheckTests : IDisposable
     }
 
     [Fact]
+    public void OnALivePc_browserAddOnsAndTheWindowsProxyCarryATurnOffKey()
+    {
+        ChromeExtension("evilid", "{\"name\":\"Helper\",\"permissions\":[\"<all_urls>\"],\"update_url\":\"https://evil.example/u.xml\"}");
+        var ff = Path.Combine(_root, @"Users\bob\AppData\Roaming\Mozilla\Firefox\Profiles\abc.default");
+        Directory.CreateDirectory(ff);
+        var xpi = Path.Combine(ff, "extensions", "x@evil.example.xpi");
+        File.WriteAllText(Path.Combine(ff, "extensions.json"),
+            "{\"addons\":[{\"type\":\"extension\",\"id\":\"x@evil.example\",\"location\":\"app-profile\",\"path\":" + System.Text.Json.JsonSerializer.Serialize(xpi) + ",\"defaultLocale\":{\"name\":\"Ffx\"}}]}");
+        const string inet = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+        _user.Set(inet, "ProxyEnable", 1);
+        _user.Set(inet, "ProxyServer", "10.1.1.1:8080");
+        _user.Set(inet, "AutoConfigURL", "http://10.1.1.1/p.pac");
+        Assert.All(Scan(includeFine: true), f => Assert.Null(f.Off));
+
+        _live = true;
+        var keys = Scan(includeFine: true).Select(f => f.Off).Where(o => o != null).ToList();
+        Assert.Contains(new TurnOffKey("extension-folder", Path.Combine(ChromeProfile(), "Extensions", "evilid")), keys);
+        Assert.Contains(new TurnOffKey("extension-file", xpi), keys);
+        Assert.Contains(new TurnOffKey("proxy", @"HKCU\" + inet, "ProxyEnable"), keys);
+        Assert.Contains(new TurnOffKey("proxy", @"HKCU\" + inet, "AutoConfigURL"), keys);
+    }
+
+    [Fact]
     public void KnownId_marksTheEntryKnown()
     {
         _sw.Set(Run, "Gone", @"%ProgramFiles%\Old\gone.exe");
