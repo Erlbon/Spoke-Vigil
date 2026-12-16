@@ -11,7 +11,9 @@ public static class Cli
     public static int Run(string[] args, TextWriter stdout, TextWriter stderr)
     {
         if (args.Length == 0 || args[0] is "-h" or "--help" or "help") { stdout.WriteLine(Usage); return args.Length == 0 ? CouldNotRun : 0; }
-        if (args[0] != "check") { stderr.WriteLine("Unknown command: " + args[0] + "\n" + Usage); return CouldNotRun; }
+        if (args[0] != "check" && args[0] != "startup") { stderr.WriteLine("Unknown command: " + args[0] + "\n" + Usage); return CouldNotRun; }
+        // "startup" is the Startup doctor's list: only that check, and every entry, "Looks fine" too (2514A)
+        var startupOnly = args[0] == "startup";
 
         string? target = null, json = null;
         var live = false;
@@ -37,9 +39,9 @@ public static class Cli
             if (live)
             {
                 var resolver = names ? DnsNames.Create(TimeSpan.FromSeconds(2)) : null;
-                report = VigilRunner.Run(new LiveTarget(), VigilRunner.DefaultChecks(resolver), known);
+                report = VigilRunner.Run(new LiveTarget(), startupOnly ? StartupList() : VigilRunner.DefaultChecks(resolver), known);
             }
-            else { using var t = new OfflineTarget(target!); report = VigilRunner.Run(t, knownIds: known); }
+            else { using var t = new OfflineTarget(target!); report = VigilRunner.Run(t, startupOnly ? StartupList() : null, known); }
 
             var text = VigilRunner.ToJson(report);
             if (json == null || json == "-") stdout.WriteLine(text);
@@ -53,9 +55,12 @@ public static class Cli
         }
     }
 
+    private static ICheck[] StartupList() => new ICheck[] { new StartupCheck(new WinTrustChecker(), includeFine: true) };
+
     private const string Usage =
         "Usage: vigil check --target <drive> [--json <file>] [--known <id>]...\n" +
         "       vigil check --live [--names] [--json <file>] [--known <id>]...\n" +
+        "       vigil startup --target <drive> | --live [--json <file>]   (what starts by itself, every entry)\n" +
         "--names looks up a name for each remote address (asks the internet; live only).\n" +
         "JSON goes to the file, or to the screen when --json is - or left out.\n" +
         "Exit codes: 0 nothing to look at, 1 some \"Look at this\", 2 some \"Suspicious\", 10 could not run.";

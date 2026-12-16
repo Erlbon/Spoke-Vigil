@@ -21,12 +21,15 @@ Live only (skipped on an offline target; `--live`, or Roda in-process):
 | Virus protection (2504A) | which antivirus Windows reports, real-time on or off, age of the definitions (Defender's own date; for other products only their "out of date" flag). "Look at this" if off or more than 7 days old. Read from Security Center; the `productState` bit layout is community-documented, not Microsoft's |
 | Internet connections (2505A) | programs with open TCP connections: program file, where to, signed or not (WinVerifyTrust, embedded signature or Windows catalog, no online revocation lookup). Unsigned = "Look at this". `--names` adds a reverse-DNS name (asks the internet). Country is "not found": Vigil has no address-to-country list |
 
-Not yet: the live watcher (2503C, Roda's side), the Startup doctor port, viruses (ClamAV is called as its own program, never built in),
+| Startup (2514A) | what starts by itself, ported from Ianitor's PowerShell Startup doctor, with plain-words reasons and the three marks. First slice: Run keys, startup folders (shortcuts read), Winlogon, IFEO, AppInit DLLs. The report lists only what to look at; `vigil startup` lists every entry. Read only: "Turn off" stays in Ianitor. |
+
+Not yet: the live watcher (2503C, Roda's side), the rest of the Startup doctor port (services, scheduled tasks, browsers, policies; a broken signature is not told from "not signed"), viruses (ClamAV is called as its own program, never built in),
 overheating (Spoke-Sincere reads the sensors, Vigil judges), storage space.
 
 ## Calling it
 
 ```
+vigil startup --live --json startup.json        # every startup entry on this PC, "Looks fine" too
 vigil check --target D:\ --json result.json     # a switched-off Windows on drive D:
 vigil check --live --json -                     # this PC, JSON on the screen
 vigil check --target D:\ --known way.rustdesk   # a program the caller set up itself is marked Known
