@@ -55,9 +55,14 @@ public sealed partial class StartupCheck : ICheck
 
     private readonly ISignatureChecker _sig;
     private readonly bool _includeFine;
+    private readonly bool _newIsNotAPoint;
 
     /// <param name="includeFine">True for the doctor's own list (everything, "Looks fine" too); false for Vigil's report, which only names what to look at.</param>
-    public StartupCheck(ISignatureChecker sig, bool includeFine = false) { _sig = sig; _includeFine = includeFine; }
+    /// <param name="newIsNotAPoint">True for a caller that asks about an entry because it is new (Roda's watcher): being new is still said, but costs no point.</param>
+    public StartupCheck(ISignatureChecker sig, bool includeFine = false, bool newIsNotAPoint = false)
+    {
+        _sig = sig; _includeFine = includeFine; _newIsNotAPoint = newIsNotAPoint;
+    }
 
     public string Name => Area;
 
@@ -81,6 +86,7 @@ public sealed partial class StartupCheck : ICheck
         public required IWindowsTarget Target;
         public required StartupFacts Facts;
         public required CheckContext Ctx;
+        public bool NewIsNotAPoint;
         public readonly List<Entry> Entries = new();
         public readonly Dictionary<string, string> Texts = new(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, string> Com = new(StringComparer.OrdinalIgnoreCase);
@@ -105,7 +111,7 @@ public sealed partial class StartupCheck : ICheck
 
     public IEnumerable<Finding> Run(IWindowsTarget target, CheckContext ctx)
     {
-        var scan = new Scan { Target = target, Facts = new StartupFacts(target.Root, _sig), Ctx = ctx };
+        var scan = new Scan { Target = target, Facts = new StartupFacts(target.Root, _sig), Ctx = ctx, NewIsNotAPoint = _newIsNotAPoint };
         ReadRunKeys(scan);
         ReadStartupFolders(scan);
         ReadWinlogon(scan);
@@ -139,7 +145,7 @@ public sealed partial class StartupCheck : ICheck
         var inst = s.InstallDate();
         if (inst != null && Math.Abs((when - inst.Value).TotalDays) <= 2)
             e.Add(0, "Made when this Windows was installed (" + inst.Value.ToString("d MMM yyyy", CultureInfo.InvariantCulture) + ").");
-        else e.Add(1, text + when.ToString("d MMM yyyy", CultureInfo.InvariantCulture) + ".");
+        else e.Add(s.NewIsNotAPoint ? 0 : 1, text + when.ToString("d MMM yyyy", CultureInfo.InvariantCulture) + ".");
     }
 
     private static void AddFileReasons(Scan s, Entry e, string file, string cmdArgs)

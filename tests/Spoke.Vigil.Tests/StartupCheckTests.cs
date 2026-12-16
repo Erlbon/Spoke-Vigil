@@ -79,7 +79,25 @@ public sealed class StartupCheckTests : IDisposable
             Users = new[] { new UserProfile("bob", Path.Combine(_root, "Users", "bob"), _user) },
         };
         var ctx = new CheckContext { KnownIds = new HashSet<string>(known, StringComparer.OrdinalIgnoreCase) };
-        return new StartupCheck(_sig, includeFine).Run(target, ctx).ToList();
+        return new StartupCheck(_sig, includeFine, _newIsNotAPoint).Run(target, ctx).ToList();
+    }
+
+    private bool _newIsNotAPoint;
+
+    [Fact]
+    public void ANewProgramInProgramFilesWhoseSignatureCannotBeChecked_costsNoPointWhenTheCallerAsksBecauseItIsNew()
+    {
+        var exe = File_(@"Program Files\Tool\tool.exe");
+        File.SetCreationTime(exe, DateTime.Now);
+        _sig.Map[exe] = (Signed.Unknown, null);
+        _sw.Set(Run, "Tool", @"""%ProgramFiles%\Tool\tool.exe""");
+
+        Assert.Equal(Mark.LookAtThis, Assert.Single(Scan()).Mark);
+
+        _newIsNotAPoint = true;
+        var f = Assert.Single(Scan(includeFine: true));
+        Assert.Equal(Mark.LooksFine, f.Mark);
+        Assert.Contains("New:", f.Reason);
     }
 
     [Fact]
