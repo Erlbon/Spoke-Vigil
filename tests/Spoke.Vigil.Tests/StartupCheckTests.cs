@@ -224,6 +224,91 @@ public sealed class StartupCheckTests : IDisposable
         Assert.Contains("task file is missing", f.Reason);
     }
 
+    private string ChromeProfile() => Path.Combine(_root, @"Users\bob\AppData\Local\Google\Chrome\User Data\Default");
+
+    private void ChromeExtension(string id, string manifest)
+    {
+        var dir = Path.Combine(ChromeProfile(), "Extensions", id, "1.0");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "manifest.json"), manifest);
+        var made = new DateTime(2020, 1, 1);
+        Directory.SetCreationTime(Path.Combine(ChromeProfile(), "Extensions", id), made);
+    }
+
+    [Fact]
+    public void Chrome_extensionFromOutsideTheStoreThatReadsEverySite_isSuspicious_andAStoreOneIsFine()
+    {
+        ChromeExtension("evilid", "{\"name\":\"Helper\",\"permissions\":[\"<all_urls>\"],\"update_url\":\"https://evil.example/u.xml\"}");
+        ChromeExtension("goodid", "{\"name\":\"Notes\",\"update_url\":\"https://clients2.google.com/service/update2/crx\"}");
+        var f = Assert.Single(Scan());
+        Assert.Equal(Mark.Suspicious, f.Mark);
+        Assert.Contains("every website", f.Reason);
+        Assert.Contains("Helper", f.Title);
+        Assert.Equal(2, Scan(includeFine: true).Count);
+    }
+
+    [Fact]
+    public void Chrome_unknownSearchEngine_isLookAtThis_andAKnownOneIsNot()
+    {
+        Directory.CreateDirectory(ChromeProfile());
+        File.WriteAllText(Path.Combine(ChromeProfile(), "Preferences"),
+            "{\"default_search_provider_data\":{\"template_url_data\":{\"short_name\":\"FastSearch\",\"url\":\"https://fastsearch.example/?q={searchTerms}\"}}}");
+        Assert.Equal(Mark.LookAtThis, Assert.Single(Scan()).Mark);
+        File.WriteAllText(Path.Combine(ChromeProfile(), "Preferences"),
+            "{\"default_search_provider_data\":{\"template_url_data\":{\"short_name\":\"Google\",\"url\":\"https://www.google.com/search?q={searchTerms}\"}}}");
+        Assert.Empty(Scan());
+    }
+
+    [Fact]
+    public void Policy_forcingAnExtensionFromElsewhere_isSuspicious_andMarksTheExtensionForced()
+    {
+        _sw.Set(@"Policies\Google\Chrome\ExtensionInstallForcelist", "1", "forcedid;https://evil.example/u.xml");
+        ChromeExtension("forcedid", "{\"name\":\"Forced\",\"update_url\":\"https://clients2.google.com/service/update2/crx\"}");
+        var all = Scan();
+        Assert.Equal(2, all.Count);
+        Assert.Contains(all, f => f.Title.StartsWith("Forced extension forcedid") && f.Mark == Mark.Suspicious);
+        Assert.Contains(all, f => f.Reason.Contains("Forced on by a policy"));
+    }
+
+    [Fact]
+    public void Browsers_ownFoldersAndBuiltInAddOns_areNotListed()
+    {
+        Directory.CreateDirectory(Path.Combine(ChromeProfile(), "Extensions", "Temp"));   // Chrome's scratch folder, not an extension
+        var pd = Path.Combine(_root, @"Users\bob\AppData\Roaming\Mozilla\Firefox\Profiles\abc.default");
+        Directory.CreateDirectory(pd);
+        File.WriteAllText(Path.Combine(pd, "extensions.json"),
+            "{\"addons\":[{\"type\":\"extension\",\"id\":\"newtab@mozilla.org\",\"location\":\"app-builtin-addons\",\"defaultLocale\":{\"name\":\"New Tab\"}}]}");
+        Assert.Empty(Scan(includeFine: true));
+    }
+
+    [Fact]
+    public void Firefox_proxyInItsOwnSettings_isLookAtThis()
+    {
+        var pd = Path.Combine(_root, @"Users\bob\AppData\Roaming\Mozilla\Firefox\Profiles\abc.default");
+        Directory.CreateDirectory(pd);
+        File.WriteAllText(Path.Combine(pd, "prefs.js"), "user_pref(\"network.proxy.type\", 1);\nuser_pref(\"network.proxy.http\", \"10.0.0.9\");\nuser_pref(\"network.proxy.http_port\", 8080);\n");
+        var f = Assert.Single(Scan());
+        Assert.Equal(Mark.LookAtThis, f.Mark);
+        Assert.Contains("10.0.0.9:8080", f.Where);
+    }
+
+    [Fact]
+    public void WindowsProxy_andAHostsFileThatRedirects_areLookAtThis_whileAnAdBlockingOneIsNot()
+    {
+        _user.Set(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings", "ProxyEnable", 1);
+        _user.Set(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings", "ProxyServer", "10.1.1.1:8080");
+        var hosts = Path.Combine(_root, @"Windows\System32\drivers\etc\hosts");
+        Directory.CreateDirectory(Path.GetDirectoryName(hosts)!);
+        File.WriteAllText(hosts, "127.0.0.1 localhost\n0.0.0.0 ads.example\n");
+        var f = Assert.Single(Scan());
+        Assert.Equal("Proxy server", f.Title.Replace(" starts by itself", ""));
+
+        File.WriteAllText(hosts, "127.0.0.1 localhost\n93.184.216.34 bank.example\n");
+        var both = Scan();
+        Assert.Equal(2, both.Count);
+        Assert.Contains(both, x => x.Where == "hosts file" || x.Where!.StartsWith("hosts file"));
+    }
+
     [Fact]
     public void KnownId_marksTheEntryKnown()
     {

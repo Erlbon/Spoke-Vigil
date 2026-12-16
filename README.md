@@ -21,9 +21,9 @@ Live only (skipped on an offline target; `--live`, or Roda in-process):
 | Virus protection (2504A) | which antivirus Windows reports, real-time on or off, age of the definitions (Defender's own date; for other products only their "out of date" flag). "Look at this" if off or more than 7 days old. Read from Security Center; the `productState` bit layout is community-documented, not Microsoft's |
 | Internet connections (2505A) | programs with open TCP connections: program file, where to, signed or not (WinVerifyTrust, embedded signature or Windows catalog, no online revocation lookup). Unsigned = "Look at this". `--names` adds a reverse-DNS name (asks the internet). Country is "not found": Vigil has no address-to-country list |
 
-| Startup (2514A) | what starts by itself, ported from Ianitor's PowerShell Startup doctor, with plain-words reasons and the three marks. Reads Run keys, startup folders (shortcuts read), Winlogon, IFEO, AppInit DLLs, services and drivers that start by themselves, and scheduled tasks (live, tasks need administrator rights). The report lists only what to look at; `vigil startup` lists every entry. Read only: "Turn off" stays in Ianitor. |
+| Startup (2514A) | what starts by itself, ported from Ianitor's PowerShell Startup doctor, with plain-words reasons and the three marks. Reads Run keys, startup folders (shortcuts read), Winlogon, IFEO, AppInit DLLs, services and drivers that start by themselves, scheduled tasks (live, tasks need administrator rights), and the browsers: Chrome and Edge extensions, search engine and start pages, Firefox add-ons, start page and proxy, browser policies, the Windows proxy and the hosts file. The report lists only what to look at; `vigil startup` lists every entry. Read only: "Turn off" stays in Ianitor. |
 
-Not yet: the live watcher (2503C, Roda's side), the rest of the Startup doctor port (browsers, policies, the proxy; a broken signature is not told from "not signed"), viruses (ClamAV is called as its own program, never built in),
+Not yet: the live watcher (2503C, Roda's side), the last of the Startup doctor port (a broken signature is not told from "not signed"), viruses (ClamAV is called as its own program, never built in),
 overheating (Spoke-Sincere reads the sensors, Vigil judges), storage space.
 
 ## Calling it
