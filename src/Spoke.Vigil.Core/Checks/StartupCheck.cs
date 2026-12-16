@@ -6,10 +6,11 @@ namespace Spoke.Vigil;
 /// <summary>
 /// 2514A: Ianitor's Startup doctor, ported from PowerShell (IanitorStartupScan.ps1): what starts by itself, each with plain-words
 /// reasons and one of three marks (182A). Slice 1 (16 Dec 2026): Run keys, startup folders, Winlogon, IFEO and AppInit DLLs.
-/// Slice 2 (16 Dec 2026): services and drivers, scheduled tasks. The browsers follow; until then the PowerShell doctor covers them.
+/// Slice 2 (16 Dec 2026): services and drivers, scheduled tasks. Slice 3: browsers, browser policies, the proxy and the hosts file
+/// (StartupCheck.Browsers.cs).
 /// Reads only. "Turn off" (a change to the target) stays in Ianitor (2514A). Generic facts only (184A): no list of bad names.
 /// </summary>
-public sealed class StartupCheck : ICheck
+public sealed partial class StartupCheck : ICheck
 {
     public const string Area = "Startup";
     private const int NewDays = 14;
@@ -62,7 +63,7 @@ public sealed class StartupCheck : ICheck
 
     private sealed class Entry
     {
-        public string Category = "", Where = "", Name = "", Command = "", File = "";
+        public string Category = "", Where = "", Name = "", Command = "", File = "", Advice = "";
         public int Score;
         public readonly List<string> Reasons = new();
         public readonly List<string> Notes = new();
@@ -111,12 +112,16 @@ public sealed class StartupCheck : ICheck
         ReadAppInit(scan);
         ReadServices(scan);
         ReadTasks(scan);
+        var forced = ReadPolicies(scan);
+        ReadChromium(scan, forced);
+        ReadFirefox(scan);
+        ReadProxyAndHosts(scan);
 
         foreach (var e in scan.Entries)
         {
             var mark = e.Score >= 3 ? Mark.Suspicious : e.Score >= 1 ? Mark.LookAtThis : Mark.LooksFine;
             if (mark == Mark.LooksFine && !_includeFine) continue;
-            var reason = string.Join(" ", e.Reasons.Concat(e.Notes));
+            var reason = string.Join(" ", e.Reasons.Concat(e.Notes).Concat(e.Advice.Length > 0 ? new[] { e.Advice } : Array.Empty<string>()));
             if (reason.Length == 0) reason = "Nothing unusual found.";
             var id = ("startup:" + e.Category + ":" + e.Where + ":" + e.Name).ToLowerInvariant();
             yield return new Finding(
@@ -232,11 +237,13 @@ public sealed class StartupCheck : ICheck
 
     // ---- the readers ----
 
+    private static string Label(UserProfile u) => u.Name.Equals("Default", StringComparison.OrdinalIgnoreCase) ? "Default profile (copied to new users)" : "user " + u.Name;
+
     private static IEnumerable<(IRegistryView View, string Prefix, UserProfile? User, string Who)> Hives(Scan s)
     {
         if (s.Target.Software != null) yield return (s.Target.Software, "", null, "all users");
         foreach (var u in s.Target.Users)
-            if (u.Hive != null) yield return (u.Hive, "Software\\", u, u.Name.Equals("Default", StringComparison.OrdinalIgnoreCase) ? "Default profile (copied to new users)" : "user " + u.Name);
+            if (u.Hive != null) yield return (u.Hive, "Software\\", u, Label(u));
     }
 
     private static void ReadRunKeys(Scan s)
@@ -278,7 +285,7 @@ public sealed class StartupCheck : ICheck
         folders.Add((common, "all users", null, false));
         foreach (var u in s.Target.Users)
         {
-            var label = u.Name.Equals("Default", StringComparison.OrdinalIgnoreCase) ? "Default profile (copied to new users)" : "user " + u.Name;
+            var label = Label(u);
             var def = Path.Combine(u.ProfileDir, @"AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup");
             if (u.Hive?.GetValue(@"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders", "Startup") is string v)
             {
