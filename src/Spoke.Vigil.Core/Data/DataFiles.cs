@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace Spoke.Vigil;
 
@@ -54,27 +53,24 @@ public static class DataFiles
     {
         PropertyNameCaseInsensitive = true,
         ReadCommentHandling = JsonCommentHandling.Skip,
-        Converters = { new JsonStringEnumConverter() },
     };
 
-    public static List<MonitoringEntry> MonitoringList() => Load<List<MonitoringEntry>>("monitoring-list.json") ?? new();
-    public static List<RemoteAccessEntry> RemoteAccessList() => Load<List<RemoteAccessEntry>>("remote-access-list.json") ?? new();
+    public static List<MonitoringEntry> MonitoringList() => Load<List<MonitoringEntry>>("monitoring-list.json");
+    public static List<RemoteAccessEntry> RemoteAccessList() => Load<List<RemoteAccessEntry>>("remote-access-list.json");
 
     /// <summary>Microsoft's Windows Update list plus the roots Windows itself requires, which that list does not all hold.</summary>
     public static WindowsRoots WindowsRootList()
     {
-        var roots = Load<WindowsRoots>("windows-roots.json") ?? new();
-        var required = Load<WindowsRoots>("windows-required-roots.json") ?? new();
+        var roots = Load<WindowsRoots>("windows-roots.json");
+        var required = Load<WindowsRoots>("windows-required-roots.json");
         roots.Thumbprints = roots.Thumbprints.Union(required.Thumbprints).ToList();
         return roots;
     }
 
-    public static T? Parse<T>(string json) => JsonSerializer.Deserialize<T>(json, Options);
-
-    private static T? Load<T>(string file)
+    private static T Load<T>(string file)
     {
         using var s = typeof(DataFiles).Assembly.GetManifestResourceStream("Spoke.Vigil.Data." + file)
             ?? throw new InvalidOperationException("Embedded data file missing: " + file);
-        return JsonSerializer.Deserialize<T>(s, Options);
+        return JsonSerializer.Deserialize<T>(s, Options)!;
     }
 }

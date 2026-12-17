@@ -37,7 +37,7 @@ public sealed class RootCertificateCheck : ICheck
         if (target.Software == null) ctx.Notes.Add("Added root certificates: the SOFTWARE hive could not be read, so the PC's roots were not checked.");
         else
             foreach (var store in MachineStores)
-                foreach (var f in ReadStore(target.Software, store, "this PC", store.StartsWith("Policies", StringComparison.Ordinal) ? "SOFTWARE\\" : "SOFTWARE\\", ctx))
+                foreach (var f in ReadStore(target.Software, store, "this PC", "SOFTWARE\\", ctx))
                     yield return f;
 
         foreach (var u in target.Users)
