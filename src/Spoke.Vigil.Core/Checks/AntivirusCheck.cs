@@ -33,9 +33,12 @@ public sealed class AntivirusCheck : ICheck, ILiveCheck
 
     public IEnumerable<Finding> Run(IWindowsTarget target, CheckContext ctx)
     {
+        var notesBefore = ctx.Notes.Count;
         var products = _source.Read(ctx.Notes);
         if (products.Count == 0)
         {
+            // a read that failed has already put its note in; an empty list is then "not known", not "none"
+            if (ctx.Notes.Count > notesBefore) yield break;
             yield return new Finding("av.none", Area, Mark.LookAtThis, "No antivirus program is reported",
                 "Windows does not list any virus protection on this PC. Turn on Windows Security, or install an antivirus program.",
                 null, null);
@@ -87,6 +90,7 @@ public sealed class WmiAntivirusSource : IAntivirusSource
             using var s = new ManagementObjectSearcher(@"root\SecurityCenter2", "SELECT displayName, productState FROM AntiVirusProduct");
             foreach (ManagementObject o in s.Get())
             {
+                using var _ = o;
                 var name = o["displayName"]?.ToString() ?? "(unnamed antivirus)";
                 var state = Convert.ToInt32(o["productState"]);
                 list.Add(new AvProduct(name, (state & 0x1000) != 0, (state & 0x10) != 0, null));
@@ -100,6 +104,7 @@ public sealed class WmiAntivirusSource : IAntivirusSource
                 "SELECT RealTimeProtectionEnabled, AntivirusSignatureLastUpdated FROM MSFT_MpComputerStatus");
             foreach (ManagementObject o in s.Get())
             {
+                using var _ = o;
                 bool? rt = o["RealTimeProtectionEnabled"] is bool b ? b : null;
                 DateTimeOffset? upd = o["AntivirusSignatureLastUpdated"] is string d && d.Length > 0
                     ? new DateTimeOffset(ManagementDateTimeConverter.ToDateTime(d)) : null;

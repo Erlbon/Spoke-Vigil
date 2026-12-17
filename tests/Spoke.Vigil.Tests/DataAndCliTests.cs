@@ -80,6 +80,20 @@ public class CliTests
     }
 
     [Fact]
+    public void Startup_command_lists_every_entry_read_from_the_real_hives_and_refuses_names()
+    {
+        using var w = new FakeWindows(sample: false);
+        var (code, stdout, _) = Run("startup", "--target", w.Root);
+        Assert.Equal(0, code);
+        Assert.Contains("Dummy starts by itself", stdout);   // the Run value in the fake SOFTWARE hive, "Looks fine"
+        Assert.Contains("\"mark\": \"looksFine\"", stdout);
+
+        var (names, _, err) = Run("startup", "--live", "--names");
+        Assert.Equal(10, names);
+        Assert.Contains("--names only works", err);
+    }
+
+    [Fact]
     public void Known_option_marks_the_program_known()
     {
         using var w = new FakeWindows(sample: true);

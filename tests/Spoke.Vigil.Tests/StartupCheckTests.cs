@@ -79,10 +79,135 @@ public sealed class StartupCheckTests : IDisposable
             Users = new[] { new UserProfile("bob", Path.Combine(_root, "Users", "bob"), _user) },
         };
         var ctx = new CheckContext { KnownIds = new HashSet<string>(known, StringComparer.OrdinalIgnoreCase) };
+        _notes = ctx.Notes;
         return new StartupCheck(_sig, includeFine, _newIsNotAPoint).Run(target, ctx).ToList();
     }
 
     private bool _newIsNotAPoint;
+    private List<string> _notes = new();
+
+    [Fact]
+    public void MachineRunKey_withAVariableThatNeedsAUserHive_isStillJudged()
+    {
+        _sw.Set(Run, "Updater", @"%APPDATA%\Foo\evil.exe -w hidden -enc SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQA");
+        var f = Assert.Single(Scan());
+        Assert.Equal(Mark.Suspicious, f.Mark);
+    }
+
+    [Fact]
+    public void RunKey_onAnotherDrive_stillGetsItsCommandLineReasons()
+    {
+        _sw.Set(Run, "Updater", @"Z:\tools\upd.exe -w hidden https://x.example/a");
+        var f = Assert.Single(Scan());
+        Assert.Equal(Mark.Suspicious, f.Mark);
+        Assert.Contains("web address", f.Reason);
+        Assert.Contains("hidden window", f.Reason);
+    }
+
+    [Fact]
+    public void RunKey_pathThatLeavesTheWindowsFolderWithDotDot_isJudgedWhereItReallyIs()
+    {
+        File_(@"ProgramData\x.exe");
+        _sw.Set(Run, "Sneaky", @"%SystemRoot%\..\ProgramData\x.exe");
+        var f = Assert.Single(Scan());
+        Assert.Equal(Mark.LookAtThis, f.Mark);
+        Assert.Contains("Not signed", f.Reason);
+    }
+
+    [Fact]
+    public void Task_withARepeatIntervalTooBigForANumber_doesNotStopTheCheck()
+    {
+        File_(@"Program Files\Upd\upd.exe");
+        Task("Huge", "<Triggers><TimeTrigger><Repetition><Interval>PT99999999999M</Interval></Repetition></TimeTrigger></Triggers>" +
+            "<Actions><Exec><Command>%ProgramFiles%\\Upd\\upd.exe</Command></Exec></Actions>");
+        _sw.Set(Run, "Gone", @"%ProgramFiles%\Old\gone.exe");
+        Assert.Equal(2, Scan().Count);
+    }
+
+    [Fact]
+    public void StartupFolderOnAnotherMachine_isNotReadFromTheNetwork_andIsSaidInTheNotes()
+    {
+        _user.Set(@"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders", "Startup", @"\\203.0.113.1\share\Startup");
+        Assert.Empty(Scan());
+        Assert.Contains(_notes, n => n.Contains("not on the target disk"));
+    }
+
+    [Theory]
+    [InlineData("-ec SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQA", "encoded")]
+    [InlineData("-EncodedCommand SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQA", "encoded")]
+    [InlineData("-nop iex (New-Object Net.WebClient).DownloadString('x')", "Downloads or builds code")]
+    public void PowerShellArguments_thatRunHiddenOrDownloadedCode_areRecognised(string args, string reason)
+    {
+        File_(@"Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
+        _sw.Set(Run, "Updater", "powershell.exe " + args);
+        Assert.Contains(reason, Assert.Single(Scan()).Reason);
+    }
+
+    [Fact]
+    public void ArgumentsThatOnlyContainIexInsideAWord_orSayHiddenWithAColon_areRead()
+    {
+        var exe = File_(@"Program Files\Tool\t.exe");
+        _sig.Map[exe] = (Signed.Yes, "Microsoft Corporation");
+        _sw.Set(Run, "Tool", @"%ProgramFiles%\Tool\t.exe /open iexplore.exe -WindowStyle:Hidden");
+        var f = Assert.Single(Scan(includeFine: true));
+        Assert.DoesNotContain("Downloads or builds code", f.Reason);
+        Assert.Contains("hidden window", f.Reason);
+    }
+
+    [Fact]
+    public void ReadShortcut_readsTheTargetAndArguments_andATruncatedFileIsNull()
+    {
+        const string target = @"C:\Tools\app.exe";
+        const string args = "-w hidden";
+        var linkInfo = new List<byte>();
+        linkInfo.AddRange(BitConverter.GetBytes(28 + target.Length + 2));           // LinkInfoSize
+        linkInfo.AddRange(BitConverter.GetBytes(28));                                // header size
+        linkInfo.AddRange(BitConverter.GetBytes(1));                                 // local path present
+        linkInfo.AddRange(BitConverter.GetBytes(0));                                 // volume id offset (unused by the reader)
+        linkInfo.AddRange(BitConverter.GetBytes(28));                                // local base path offset
+        linkInfo.AddRange(BitConverter.GetBytes(0));                                 // network offset
+        linkInfo.AddRange(BitConverter.GetBytes(28 + target.Length + 1));            // path suffix offset (an empty suffix)
+        linkInfo.AddRange(System.Text.Encoding.Latin1.GetBytes(target + "\0\0"));
+        var bytes = new byte[0x4c];
+        BitConverter.GetBytes(0x4cu).CopyTo(bytes, 0);
+        BitConverter.GetBytes(0x2u | 0x20u | 0x80u).CopyTo(bytes, 0x14);              // LinkInfo, arguments, unicode strings
+        var all = bytes.Concat(linkInfo).Concat(BitConverter.GetBytes((ushort)args.Length)).Concat(System.Text.Encoding.Unicode.GetBytes(args)).ToArray();
+        var lnk = Path.Combine(_folder, "a.lnk");
+        File.WriteAllBytes(lnk, all);
+
+        var l = StartupFacts.ReadShortcut(lnk)!;
+        Assert.Equal(target, l.Target);
+        Assert.Equal(args, l.Args);
+
+        File.WriteAllBytes(lnk, all.Take(0x4c + 10).ToArray());
+        Assert.Null(StartupFacts.ReadShortcut(lnk));
+    }
+
+    [Fact]
+    public void UserCanChange_isTrueWhenEveryoneMayWriteTheFile_andFalseWhenOnlyTheOwnerMay()
+    {
+        var facts = new StartupFacts(_root, _sig);
+        var me = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+        var locked = Path.Combine(_folder, "locked");
+        Directory.CreateDirectory(locked);
+        var dirSec = new DirectoryInfo(locked).GetAccessControl();
+        dirSec.SetAccessRuleProtection(true, false);
+        dirSec.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(me, System.Security.AccessControl.FileSystemRights.FullControl,
+            System.Security.AccessControl.InheritanceFlags.ContainerInherit | System.Security.AccessControl.InheritanceFlags.ObjectInherit,
+            System.Security.AccessControl.PropagationFlags.None, System.Security.AccessControl.AccessControlType.Allow));
+        new DirectoryInfo(locked).SetAccessControl(dirSec);
+        var mine = Path.Combine(locked, "mine.exe");
+        File.WriteAllText(mine, "x");
+        Assert.False(facts.UserCanChange(mine));
+
+        var open = Path.Combine(_folder, "open.exe");
+        File.WriteAllText(open, "x");
+        var fileSec = new FileInfo(open).GetAccessControl();
+        fileSec.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(
+            new System.Security.Principal.SecurityIdentifier("S-1-1-0"), System.Security.AccessControl.FileSystemRights.Modify, System.Security.AccessControl.AccessControlType.Allow));
+        new FileInfo(open).SetAccessControl(fileSec);
+        Assert.True(facts.UserCanChange(open));
+    }
 
     [Fact]
     public void ANewProgramInProgramFilesWhoseSignatureCannotBeChecked_costsNoPointWhenTheCallerAsksBecauseItIsNew()
@@ -281,6 +406,21 @@ public sealed class StartupCheckTests : IDisposable
         Assert.Contains("every website", f.Reason);
         Assert.Contains("Helper", f.Title);
         Assert.Equal(2, Scan(includeFine: true).Count);
+    }
+
+    [Theory]
+    [InlineData("https://www.google.co.uk/search?q={searchTerms}", true)]
+    [InlineData("https://search.yahoo.com/search?p={searchTerms}", true)]
+    [InlineData("https://google.evil.xyz/?q={searchTerms}", false)]
+    [InlineData("https://google.com.evil.example/?q={searchTerms}", false)]
+    [InlineData("https://notbing.com/?q={searchTerms}", false)]
+    public void Chrome_searchEngineThatOnlyLooksLikeAWellKnownOne_isLookAtThis(string url, bool known)
+    {
+        Directory.CreateDirectory(ChromeProfile());
+        File.WriteAllText(Path.Combine(ChromeProfile(), "Preferences"),
+            "{\"default_search_provider_data\":{\"template_url_data\":{\"short_name\":\"S\",\"url\":" + System.Text.Json.JsonSerializer.Serialize(url) + "}}}");
+        var found = Scan();
+        if (known) Assert.Empty(found); else Assert.Equal(Mark.LookAtThis, Assert.Single(found).Mark);
     }
 
     [Fact]

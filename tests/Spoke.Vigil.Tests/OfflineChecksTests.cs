@@ -4,9 +4,9 @@ namespace Spoke.Vigil.Tests;
 
 public class OfflineChecksTests
 {
-    private static VigilReport RunOn(FakeWindows w, IEnumerable<string>? known = null)
+    private static VigilReport RunOn(FakeWindows w, IEnumerable<string>? known = null, string? scratchRoot = null)
     {
-        using var t = new OfflineTarget(w.Root);
+        using var t = new OfflineTarget(w.Root, scratchRoot);
         var checks = new ICheck[]
         {
             new WaysIntoPcCheck(), new KnownMonitoringCheck(),
@@ -87,10 +87,27 @@ public class OfflineChecksTests
     {
         using var w = new FakeWindows(sample: true);
         var before = w.Fingerprint();
-        var scratchBefore = Directory.GetDirectories(Path.GetTempPath(), "SpokeVigil-*").Length;
-        RunOn(w);
+        var scratchRoot = Path.Combine(w.Folder, "scratch");
+        Directory.CreateDirectory(scratchRoot);
+        RunOn(w, scratchRoot: scratchRoot);
         Assert.Equal(before, w.Fingerprint());
-        Assert.Equal(scratchBefore, Directory.GetDirectories(Path.GetTempPath(), "SpokeVigil-*").Length);
+        Assert.Empty(Directory.GetFileSystemEntries(scratchRoot));
+    }
+
+    private sealed class ThrowingCheck : ICheck
+    {
+        public string Name => "Boom";
+        public IEnumerable<Finding> Run(IWindowsTarget target, CheckContext context) => throw new InvalidOperationException("broken");
+    }
+
+    [Fact]
+    public void A_check_that_throws_is_said_in_the_notes_and_the_other_checks_still_report()
+    {
+        using var w = new FakeWindows(sample: true);
+        using var t = new OfflineTarget(w.Root);
+        var report = VigilRunner.Run(t, new ICheck[] { new ThrowingCheck(), new KnownMonitoringCheck() });
+        Assert.Contains(report.Notes, n => n.StartsWith("Boom: stopped with an error"));
+        Assert.Contains(report.Findings, f => f.Id == "spy.actual-keylogger");
     }
 
     [Fact]

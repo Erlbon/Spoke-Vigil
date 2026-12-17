@@ -16,7 +16,9 @@ public sealed partial class StartupCheck
     private const string InetSettings = @"Microsoft\Windows\CurrentVersion\Internet Settings";
 
     private static readonly string[] KnownSearch =
-        { "google.", "bing.com", "duckduckgo.com", "yahoo.", "ecosia.org", "startpage.com", "yandex.", "baidu.com", "qwant.com", "brave.com", "naver.com", "seznam.cz" };
+        { "bing.com", "duckduckgo.com", "ecosia.org", "startpage.com", "baidu.com", "qwant.com", "brave.com", "naver.com", "seznam.cz" };
+    // these run under many country endings (google.de, google.co.uk, yahoo.co.jp): the name must be the label right before the ending
+    private static readonly Regex KnownSearchLabels = new(@"^([a-z0-9-]+\.)*(google|yahoo|yandex)\.(com?(\.[a-z]{2})?|[a-z]{2,3})$");
     private static readonly string[] StoreUrls = { "clients2.google.com/service/update2/crx", "edge.microsoft.com/extensionwebstorebase/v1/crx" };
     private static readonly (string Key, string Browser)[] PolicyRoots =
         { (@"Policies\Google\Chrome", "Chrome"), (@"Policies\Microsoft\Edge", "Edge"), (@"Policies\Mozilla\Firefox", "Firefox") };
@@ -78,7 +80,7 @@ public sealed partial class StartupCheck
         var m = Regex.Match(url, "^[a-z]+://([^/:]+)", RegexOptions.IgnoreCase);
         if (!m.Success) return false;
         var host = m.Groups[1].Value.ToLowerInvariant();
-        return KnownSearch.Any(host.Contains);
+        return KnownSearchLabels.IsMatch(host) || KnownSearch.Any(d => host == d || host.EndsWith("." + d));
     }
 
     private static bool FromStore(string updateUrl) => StoreUrls.Any(su => updateUrl.Contains(su, StringComparison.OrdinalIgnoreCase));
@@ -136,7 +138,10 @@ public sealed partial class StartupCheck
                         if (!ids.ContainsKey(id))
                         {
                             var pth = Str(Prop(st, "path"));
-                            if (pth.Length > 0 && Path.IsPathRooted(pth)) ids[id] = s.Facts.Expand(pth, u.ProfileDir);
+                            if (pth.Length == 0 || !Path.IsPathRooted(pth)) continue;
+                            var ext = s.Facts.Expand(pth, u.ProfileDir);
+                            if (ext.StartsWith(s.Facts.Root, StringComparison.OrdinalIgnoreCase)) ids[id] = ext;
+                            else s.Ctx.Notes.Add("The extension folder " + ext + " is not on the target disk (another drive or a network path), so it was not read.");
                         }
                     }
                     foreach (var (id, dir) in ids)
@@ -311,7 +316,6 @@ public sealed partial class StartupCheck
                 }
                 foreach (var sub in view.SubKeyNames(kp))
                 {
-                    var isForce = sub is "ExtensionInstallForcelist" or "ExtensionInstallAllowlist" or "ExtensionInstallWhitelist";
                     foreach (var name in view.ValueNames(kp + "\\" + sub))
                     {
                         var val = ValueText(view.GetValue(kp + "\\" + sub, name));
@@ -325,7 +329,7 @@ public sealed partial class StartupCheck
                             e.Add(2, "Forces an extension on; it cannot be removed in the browser.");
                             if (!store) e.Add(2, "From outside the browser's store.");
                         }
-                        else if (!isForce && Regex.IsMatch(sub, "(RestoreOnStartupURLs|NewTabPage)", RegexOptions.IgnoreCase))
+                        else if (Regex.IsMatch(sub, "(RestoreOnStartupURLs|NewTabPage)", RegexOptions.IgnoreCase))
                         {
                             if (IsKnownSearch(val)) e.Add(1, "A policy sets a start page."); else e.Add(2, "A policy sets a start page that is not a well-known search site.");
                         }

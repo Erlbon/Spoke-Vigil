@@ -252,6 +252,11 @@ public sealed class StartupFacts
 
     public string PlaceOf(string path)
     {
+        // a variable that Expand could not resolve (%APPDATA% outside a user hive) is expanded per user by Windows at run time
+        if (path.Contains('%')) return "user";
+        if (!path.StartsWith(_root, StringComparison.OrdinalIgnoreCase)) return "away";
+        try { path = System.IO.Path.GetFullPath(path); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or IOException) { return "other"; }
         if (!path.StartsWith(_root, StringComparison.OrdinalIgnoreCase)) return "away";
         var rel = path.Substring(_root.Length);
         if (Regex.IsMatch(rel, @"^Windows\\Temp\\", RegexOptions.IgnoreCase)) return "user";

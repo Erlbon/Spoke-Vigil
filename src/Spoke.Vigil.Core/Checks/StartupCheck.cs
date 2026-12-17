@@ -153,6 +153,7 @@ public sealed partial class StartupCheck : ICheck
         e.File = file;
         var leaf = ""; try { leaf = Path.GetFileName(file); } catch (ArgumentException) { }
         var f = s.Facts.Facts(file);
+        AddArgReasons(e, cmdArgs);
         if (f.Place == "away") { e.Add(0, "On another drive (" + file.Substring(0, Math.Min(3, file.Length)) + "), not checked from here."); return; }
         if (!f.Exists)
             e.Add(1, "The file it starts is not there (perhaps left over from an uninstall). Turning it off is harmless.");
@@ -215,15 +216,14 @@ public sealed partial class StartupCheck : ICheck
             var ext = Path.GetExtension(low);
             if (Array.IndexOf(StartupFacts.ScriptExt, ext) >= 0) e.Add(1, "A script (" + ext + "), not a program.");
         }
-        AddArgReasons(e, cmdArgs);
     }
 
     private static void AddArgReasons(Entry e, string a)
     {
         if (a.Length == 0) return;
-        if (Regex.IsMatch(a, @"(^|\s)-(e|en|enc|enco|encod|encode|encoded|encodedc|encodedcommand)\s+[A-Za-z0-9+/=]{16,}", RegexOptions.IgnoreCase)) e.Add(3, "Runs a hidden (encoded) PowerShell command.");
-        else if (Regex.IsMatch(a, "(iex|invoke-expression|downloadstring|downloadfile|invoke-webrequest|frombase64string)", RegexOptions.IgnoreCase)) e.Add(2, "Downloads or builds code while it starts.");
-        if (Regex.IsMatch(a, @"(^|\s)-w(indowstyle)?\s+hidden", RegexOptions.IgnoreCase)) e.Add(1, "Asks for a hidden window.");
+        if (Regex.IsMatch(a, @"(^|\s)-(e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedcommand)\s+[A-Za-z0-9+/=]{16,}", RegexOptions.IgnoreCase)) e.Add(3, "Runs a hidden (encoded) PowerShell command.");
+        else if (Regex.IsMatch(a, @"\b(iex|invoke-expression)\b|downloadstring|downloadfile|invoke-webrequest|frombase64string", RegexOptions.IgnoreCase)) e.Add(2, "Downloads or builds code while it starts.");
+        if (Regex.IsMatch(a, @"(^|\s)-w\w*[:\s]\s*hidden", RegexOptions.IgnoreCase)) e.Add(1, "Asks for a hidden window.");
         if (Regex.IsMatch(a, "(https?|ftp)://", RegexOptions.IgnoreCase)) e.Add(2, "Has a web address in its command line.");
         if (Regex.IsMatch(a, "(javascript|vbscript):", RegexOptions.IgnoreCase)) e.Add(3, "Runs script code given in its command line.");
         if (Regex.IsMatch(a, @"scrobj\.dll|/i:", RegexOptions.IgnoreCase)) e.Add(2, "Uses regsvr32 to run a script.");
@@ -305,6 +305,11 @@ public sealed partial class StartupCheck : ICheck
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var fd in folders)
         {
+            if (!fd.Dir.StartsWith(s.Facts.Root, StringComparison.OrdinalIgnoreCase))
+            {
+                s.Ctx.Notes.Add("The startup folder " + fd.Dir + " is not on the target disk (another drive or a network path), so it was not read.");
+                continue;
+            }
             if (!seen.Add(fd.Dir) || !Directory.Exists(fd.Dir)) continue;
             IEnumerable<string> files;
             try { files = Directory.EnumerateFiles(fd.Dir).ToList(); }
@@ -434,8 +439,8 @@ public sealed partial class StartupCheck : ICheck
             }
             var dn = sys.GetValue(key, "DisplayName") as string ?? "";
             dn = dn.Length == 0 || dn.StartsWith('@') ? svc : dn + " (" + svc + ")";
-            var startText = start == 0 ? "at boot (driver)" : start == 1 ? "with the system (driver)"
-                : sys.GetValue(key, "DelayedAutostart") is int d && d == 1 ? "automatic, delayed" : "automatic";
+            var delayed = start == 2 && sys.GetValue(key, "DelayedAutostart") is 1;
+            var startText = start == 0 ? "at boot (driver)" : start == 1 ? "with the system (driver)" : delayed ? "automatic, delayed" : "automatic";
             var e = new Entry { Category = ServicesCategory, Where = (drv ? "Driver" : "Service") + ", starts " + startText, Name = dn, Command = img, Off = new TurnOffKey("service", svc, start.ToString(CultureInfo.InvariantCulture)) };
             AddFileReasons(s, e, file, argv);
             var kt = sys.LastWriteUtc(key)?.ToLocalTime();
@@ -467,9 +472,10 @@ public sealed partial class StartupCheck : ICheck
             s.Ctx.Notes.Add("Could not list the scheduled tasks (" + ex.Message + ").");
             return;
         }
-        if (s.Target.IsLive && !new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent())
-                .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
-            s.Ctx.Notes.Add("Scheduled tasks: some task folders can only be read as administrator, so this list may be incomplete.");
+        var limited = s.Target.IsLive && !new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent())
+            .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+        if (limited)
+            s.Ctx.Notes.Add("Scheduled tasks: some task folders can only be read as administrator, so this list may be incomplete, and tasks the registry knows without a readable file are not reported.");
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in files)
         {
@@ -517,7 +523,7 @@ public sealed partial class StartupCheck : ICheck
             var interval = triggers?.Descendants().Where(d => d.Name.LocalName == "Repetition").Select(r => Local(Child(r, "Interval"))).FirstOrDefault(v => v != null);
             if (interval != null)
             {
-                var m = Regex.Match(interval, @"^PT?(?:(\d+)H)?(?:(\d+)M)?");
+                var m = Regex.Match(interval, @"^PT?(?:(\d{1,6})H)?(?:(\d{1,6})M)?");
                 var mins = 0;
                 if (m.Success) { if (m.Groups[1].Value.Length > 0) mins += 60 * int.Parse(m.Groups[1].Value); if (m.Groups[2].Value.Length > 0) mins += int.Parse(m.Groups[2].Value); }
                 if (mins > 0 && mins <= 15) e.Add(1, "Repeats every " + mins + " minutes."); else if (mins > 0) trig.Add("every " + mins + " minutes");
@@ -538,7 +544,7 @@ public sealed partial class StartupCheck : ICheck
             s.Entries.Add(e);
         }
         // tasks the registry knows but whose file is gone
-        if (sw != null)
+        if (sw != null && !limited)
             foreach (var g in sw.SubKeyNames(cache + @"\Tasks"))
             {
                 var p = sw.GetValue(cache + @"\Tasks\" + g, "Path") as string;
@@ -570,7 +576,7 @@ public sealed partial class StartupCheck : ICheck
     private static string IndirectText(Scan s, string text)
     {
         var t = text.Trim();
-        var m = Regex.Match(t, @"^(?:\$\()?@([^,]+),\s*(-?\d+)\)?$");
+        var m = Regex.Match(t, @"^(?:\$\()?@([^,]+),\s*(-?\d{1,6})\)?$");
         if (!m.Success) return text;
         if (s.Texts.TryGetValue(t, out var cached)) return cached;
         var file = s.Facts.Split(m.Groups[1].Value, null).Exe;

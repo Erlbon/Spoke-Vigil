@@ -26,7 +26,9 @@ public sealed record Finding(
 /// <summary>
 /// Where a startup entry lives, so a caller can switch it off and undo that. Kind is "run-value" (Where is the
 /// registry key, "HKLM\SOFTWARE\..." or "HKCU\Software\...", Name the value), "startup-file" (Where the file),
-/// "service" (Where the service name, Name its Start value now) or "task" (Where the task's path).
+/// "service" (Where the service name, Name its Start value now), "task" (Where the task's path),
+/// "proxy" (Where the HKCU Internet Settings key, Name the value: ProxyEnable or AutoConfigURL),
+/// "extension-folder" (Where the Chrome or Edge extension's folder) or "extension-file" (Where the Firefox add-on's file).
 /// </summary>
 public sealed record TurnOffKey(string Kind, string Where, string? Name = null);
 
