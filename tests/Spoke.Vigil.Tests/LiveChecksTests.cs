@@ -20,7 +20,12 @@ public class LiveChecksTests
     private sealed class FakeAv : IAntivirusSource
     {
         public List<AvProduct> Products = new();
-        public IReadOnlyList<AvProduct> Read(List<string> notes) => Products;
+        public string? FailureNote;
+        public IReadOnlyList<AvProduct> Read(List<string> notes)
+        {
+            if (FailureNote != null) notes.Add(FailureNote);
+            return Products;
+        }
     }
 
     private sealed class FakeConns : IConnectionSource
@@ -94,6 +99,15 @@ public class LiveChecksTests
         var f = Assert.Single(Av());
         Assert.Equal("av.none", f.Id);
         Assert.Equal(Mark.LookAtThis, f.Mark);
+    }
+
+    [Fact]
+    public void An_antivirus_list_that_could_not_be_read_is_not_reported_as_no_antivirus()
+    {
+        var src = new FakeAv { FailureNote = "Security Center could not be read" };
+        var ctx = new CheckContext();
+        Assert.Empty(new AntivirusCheck(src, () => Now).Run(new StubTarget(true), ctx));
+        Assert.Contains("Security Center could not be read", ctx.Notes);
     }
 
     private static (List<Finding>, CheckContext) Net(FakeConns c, FakeSig s, Func<IPAddress, string?>? names = null)
