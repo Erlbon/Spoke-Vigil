@@ -24,7 +24,7 @@ Live only (skipped on an offline target; `--live`, or Roda in-process):
 | Startup (2514A) | what starts by itself, ported from Ianitor's PowerShell Startup doctor, with plain-words reasons and the three marks. Reads Run keys, startup folders (shortcuts read), Winlogon, IFEO, AppInit DLLs, services and drivers that start by themselves, scheduled tasks (live, tasks need administrator rights), and the browsers: Chrome and Edge extensions, search engine and start pages, Firefox add-ons, start page and proxy, browser policies, the Windows proxy and the hosts file. The report lists only what to look at; `vigil startup` lists every entry. Read only: "Turn off" stays in Ianitor. |
 
 Not yet: the live watcher (2503C, Roda's side), the last of the Startup doctor port (a broken signature is not told from "not signed"), viruses (ClamAV is called as its own program, never built in),
-overheating (Spoke-Sincere reads the sensors, Vigil judges), storage space.
+overheating (Spoke-Sincere reads the sensors, Vigil judges).
 
 ## Calling it
 
@@ -37,7 +37,7 @@ vigil check --target D:\ --known way.rustdesk   # a program the caller set up it
 
 Exit codes: `0` nothing to look at, `1` some "Look at this", `2` some "Suspicious", `10` could not run.
 The JSON holds `mode`, `target`, `at`, `exitCode`, `notes` (what could not be read) and `findings`
-(`id`, `area`, `mark`, `title`, `reason`, `where`, `source`).
+(`id`, `area`, `mark`, `title`, `reason`, `where`, `source`, and on a live PC for some Startup entries `off`: where the entry lives, so a caller can turn it off; Vigil itself never writes).
 
 Roda uses the class library `Spoke.Vigil.Core` directly (`VigilRunner.Run(new LiveTarget())`).
 
