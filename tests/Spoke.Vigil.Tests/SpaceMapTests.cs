@@ -23,6 +23,14 @@ public class SpaceMapTests
     }
 
     [Fact]
+    public void A_size_that_is_not_a_number_does_not_stop_the_reading()
+    {
+        var root = GduExport.Read(@"[1,2,{},[{""name"":""C:\\"",""gdu_dsize"":""big""},{""name"":""f"",""dsize"":""x""}]]");
+        Assert.NotNull(root);
+        Assert.Equal(0, root!.Children.Single().Size);
+    }
+
+    [Fact]
     public void Boxes_fill_the_rectangle_in_proportion_to_their_size_and_never_overlap()
     {
         var sizes = new double[] { 600, 300, 50, 30, 20 };
