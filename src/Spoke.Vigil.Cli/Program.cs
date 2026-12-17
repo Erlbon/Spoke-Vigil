@@ -35,7 +35,7 @@ public static class Cli
         try
         {
             VigilReport report;
-            if (names && !live) { stderr.WriteLine("--names only works with --live.\n" + Usage); return CouldNotRun; }
+            if (names && (!live || startupOnly)) { stderr.WriteLine("--names only works with check --live.\n" + Usage); return CouldNotRun; }
             if (live)
             {
                 var resolver = names ? DnsNames.Create(TimeSpan.FromSeconds(2)) : null;
