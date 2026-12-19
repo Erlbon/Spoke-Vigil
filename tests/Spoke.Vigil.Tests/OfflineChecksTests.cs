@@ -57,6 +57,23 @@ public class OfflineChecksTests
     }
 
     [Fact]
+    public void Startup_entries_switched_off_in_Task_Manager_are_left_out_unless_suspicious()
+    {
+        using var w = new FakeWindows(sample: true);
+        using var t = new OfflineTarget(w.Root);
+        var report = VigilRunner.Run(t, new ICheck[] { new StartupCheck(new WinTrustChecker(), includeFine: true) });
+        var titles = report.Findings.Select(f => f.Title).ToList();
+        Assert.Contains("PC on starts by itself", titles);
+        foreach (var off in new[] { "PC off", "PC 32-bit off", "User off", "common-off.exe", "mine-off.exe" })
+            Assert.DoesNotContain(titles, x => x.StartsWith(off));
+
+        var fake = Assert.Single(report.Findings, f => f.Title.StartsWith("Fake svchost"));
+        Assert.Equal("Fake svchost is switched off", fake.Title);
+        Assert.Equal(Mark.Suspicious, fake.Mark);
+        Assert.StartsWith("Switched off in Task Manager", fake.Reason);
+    }
+
+    [Fact]
     public void A_program_the_caller_set_up_itself_is_marked_known()
     {
         using var w = new FakeWindows(sample: true);
