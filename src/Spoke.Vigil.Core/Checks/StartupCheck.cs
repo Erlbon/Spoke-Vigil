@@ -73,7 +73,8 @@ public sealed partial class StartupCheck : ICheck
         public string Category = "", Where = "", Name = "", Command = "", File = "", Advice = "";
         public TurnOffKey? Off;
         public int Score;
-        public bool SwitchedOff;
+        /// <summary>Why it does not start by itself, in plain words; null when it does.</summary>
+        public string? SwitchedOff;
         public readonly List<string> Reasons = new();
         public readonly List<string> Notes = new();
 
@@ -122,24 +123,35 @@ public sealed partial class StartupCheck : ICheck
         ReadAppInit(scan);
         ReadServices(scan);
         ReadTasks(scan);
+        ReadActiveSetup(scan);
+        ReadOfficeAddins(scan);
+        ReadDeepHooks(scan);
+        ReadExplorerAddOns(scan);
+        ReadCodecs(scan);
+        ReadWinsock(scan);
+        ReadEventConsumers(scan);
         var forced = ReadPolicies(scan);
         ReadChromium(scan, forced);
         ReadFirefox(scan);
         ReadProxyAndHosts(scan);
 
+        var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var e in scan.Entries)
         {
             var mark = e.Score >= 3 ? Mark.Suspicious : e.Score >= 1 ? Mark.LookAtThis : Mark.LooksFine;
             // switched off: left out like a disabled task or service, but a suspicious file is still there to be switched on again
-            if (e.SwitchedOff ? mark != Mark.Suspicious : mark == Mark.LooksFine && !_includeFine) continue;
+            if (e.SwitchedOff != null ? mark != Mark.Suspicious : mark == Mark.LooksFine && !_includeFine) continue;
             var reason = string.Join(" ", e.Reasons.Concat(e.Notes).Concat(e.Advice.Length > 0 ? new[] { e.Advice } : Array.Empty<string>()));
             if (reason.Length == 0) reason = "Nothing unusual found.";
-            if (e.SwitchedOff) reason = "Switched off in Task Manager, so it does not start by itself now. " + reason;
-            var id = ("startup:" + e.Category + ":" + e.Where + ":" + e.Name).ToLowerInvariant();
+            if (e.SwitchedOff != null) reason = e.SwitchedOff + " " + reason;
+            var key = ("startup:" + e.Category + ":" + e.Where + ":" + e.Name).ToLowerInvariant();
+            // callers keep entries by id, so two of the same name must not share one
+            var id = key;
+            for (var n = 2; !ids.Add(id); n++) id = key + "#" + n;
             yield return new Finding(
                 id, Area, ctx.KnownIds.Contains(id) ? Mark.Known : mark,
-                e.Name + (e.SwitchedOff ? " is switched off" : " starts by itself"), reason,
-                e.Where + (e.Command.Length > 0 ? ": " + e.Command : ""), null, scan.Target.IsLive && !e.SwitchedOff ? e.Off : null);
+                e.Name + (e.SwitchedOff != null ? " is switched off" : " starts by itself"), reason,
+                e.Where + (e.Command.Length > 0 ? ": " + e.Command : ""), null, scan.Target.IsLive && e.SwitchedOff == null ? e.Off : null);
         }
     }
 
@@ -259,6 +271,8 @@ public sealed partial class StartupCheck : ICheck
             if (u.Hive != null) yield return (u.Hive, "Software\\", u, Label(u));
     }
 
+    private const string OffInTaskManager = "Switched off in Task Manager, so it does not start by itself now.";
+
     // Task Manager keeps the Run value or the shortcut and writes an odd first byte here instead
     private static bool IsSwitchedOff(IRegistryView? hive, string prefix, string list, string name)
         => hive?.GetValue(prefix + StartupApproved + list, name) is byte[] { Length: > 0 } b && (b[0] & 1) != 0;
@@ -276,7 +290,7 @@ public sealed partial class StartupCheck : ICheck
                     if (view.GetValue(kp, name) is not string cmd) continue;
                     var nm = name.Length > 0 ? name : "(Default)";
                     var e = AddCommandEntry(s, RunCategory, label + ", " + who, nm, cmd, user?.ProfileDir);
-                    e.SwitchedOff = approved != null && IsSwitchedOff(view, prefix, approved, name);
+                    if (approved != null && IsSwitchedOff(view, prefix, approved, name)) e.SwitchedOff = OffInTaskManager;
                     e.Off = new TurnOffKey("run-value", (user == null ? @"HKLM\SOFTWARE\" : @"HKCU\Software\") + key, name);
                     if (nm.StartsWith('!') || nm.StartsWith('*')) e.Add(0, "The name starts with ! or *, so it also runs in Safe mode.");
                 }
@@ -330,9 +344,10 @@ public sealed partial class StartupCheck : ICheck
                 var name = Path.GetFileName(file);
                 if (name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
                 var e = new Entry { Category = FolderCategory, Where = "Startup folder, " + fd.Who, Name = name, Command = file, Off = new TurnOffKey("startup-file", file) };
-                e.SwitchedOff = fd.User == null
+                var off = fd.User == null
                     ? IsSwitchedOff(s.Target.Software, "", "StartupFolder", name)
                     : IsSwitchedOff(fd.User.Hive, "Software\\", "StartupFolder", name);
+                if (off) e.SwitchedOff = OffInTaskManager;
                 if (fd.Moved) e.Add(1, "The startup folder was moved to another place in the registry.");
                 if (Path.GetExtension(file).Equals(".lnk", StringComparison.OrdinalIgnoreCase))
                 {

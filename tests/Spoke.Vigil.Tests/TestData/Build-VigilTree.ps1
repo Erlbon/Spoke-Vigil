@@ -67,6 +67,13 @@ if ($Sample) {
     $alice += @{ K = "Software\$cv\Run"; V = [ordered]@{ 'User off' = $app; 'Fake svchost' = @('SZ', 'C:\Users\alice\AppData\Roaming\svchost.exe') } }
     $alice += @{ K = "Software\$cv\Explorer\StartupApproved\Run"; V = [ordered]@{ 'User off' = $off; 'Fake svchost' = $off } }
     $alice += @{ K = "Software\$cv\Explorer\StartupApproved\StartupFolder"; V = [ordered]@{ 'mine-off.exe' = $off } }
+
+    # multi-line and unnamed values, which the offline reader must hand on as the live registry does
+    New-File 'Windows\System32\acmepkg.dll'
+    New-File 'Program Files\Sample\overlay.dll'
+    $system += @{ K = 'ControlSet001\Control\Lsa'; V = [ordered]@{ 'Security Packages' = @('MULTI', [string[]]@('acmepkg', 'otherpkg')) } }
+    $software += @{ K = "$cv\Explorer\ShellIconOverlayIdentifiers\Acme"; V = [ordered]@{ '' = @('SZ', '{acme}') } }
+    $software += @{ K = 'Classes\CLSID\{acme}\InprocServer32'; V = [ordered]@{ '' = @('SZ', 'C:\Program Files\Sample\overlay.dll') } }
 }
 
 Write-TestHive -Path (Join-Path $cfg 'SOFTWARE') -Spec $software -FileName 'SOFTWARE'

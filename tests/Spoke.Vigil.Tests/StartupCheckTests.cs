@@ -29,6 +29,7 @@ public sealed class StartupCheckTests : IDisposable
         public IRegistryView? System { get; init; }
         public IReadOnlyList<UserProfile> Users { get; init; } = Array.Empty<UserProfile>();
         public IReadOnlyList<string> Problems => Array.Empty<string>();
+        public IReadOnlyList<EventConsumer> EventConsumers { get; init; } = Array.Empty<EventConsumer>();
     }
 
     private sealed class FakeSig : ISignatureChecker
@@ -70,6 +71,7 @@ public sealed class StartupCheckTests : IDisposable
     }
 
     private bool _live;
+    private EventConsumer[] _consumers = Array.Empty<EventConsumer>();
 
     private List<Finding> Scan(bool includeFine = false, params string[] known)
     {
@@ -77,6 +79,7 @@ public sealed class StartupCheckTests : IDisposable
         {
             IsLive = _live, Root = _root, Software = _sw, System = _sys,
             Users = new[] { new UserProfile("bob", Path.Combine(_root, "Users", "bob"), _user) },
+            EventConsumers = _consumers,
         };
         var ctx = new CheckContext { KnownIds = new HashSet<string>(known, StringComparer.OrdinalIgnoreCase) };
         _notes = ctx.Notes;
@@ -506,6 +509,64 @@ public sealed class StartupCheckTests : IDisposable
         Assert.Contains(new TurnOffKey("extension-file", xpi), keys);
         Assert.Contains(new TurnOffKey("proxy", @"HKCU\" + inet, "ProxyEnable"), keys);
         Assert.Contains(new TurnOffKey("proxy", @"HKCU\" + inet, "AutoConfigURL"), keys);
+    }
+
+    [Fact]
+    public void DeepHooks_leaveOutWindowsOwnFiles_andNameWhatWasAdded()
+    {
+        var own = File_(@"Windows\System32\msv1_0.dll");
+        _sig.Map[own] = (Signed.Yes, "Microsoft Windows");
+        File_(@"Windows\System32\evilpkg.dll");
+        const string lsa = @"CurrentControlSet\Control\Lsa";
+        _sys.Set(lsa, "Authentication Packages", new[] { "msv1_0" });
+        _sys.Set(lsa, "Security Packages", new[] { "\"\"", "evilpkg" });
+        _sys.Set(@"CurrentControlSet\Control\Session Manager", "BootExecute", new[] { "autocheck sneaky /q" });
+
+        var found = Scan(includeFine: true);
+        Assert.Equal(new[] { "evilpkg starts by itself", "sneaky starts by itself" }, found.Select(f => f.Title).Order());
+        Assert.Equal(Mark.Suspicious, found.Single(f => f.Title.StartsWith("sneaky")).Mark);
+    }
+
+    [Fact]
+    public void ActiveSetup_andAnOfficeAddin_areJudged_andASwitchedOffAddinIsLeftOut()
+    {
+        File_(@"Users\bob\AppData\Roaming\x\stub.exe");
+        const string active = @"Microsoft\Active Setup\Installed Components\{abc}";
+        _sw.Set(active, "StubPath", @"C:\Users\bob\AppData\Roaming\x\stub.exe /once");
+        _sw.Set(@"Microsoft\Active Setup\Installed Components\{themes}", "StubPath", "/UserInstall");
+
+        var dll = File_(@"Program Files\Addin\addin.dll");
+        _sig.Map[dll] = (Signed.Yes, "Some Vendor");
+        _sw.Set(@"Classes\Vendor.Addin\CLSID", "", "{1}");
+        _sw.Set(@"Classes\CLSID\{1}\InprocServer32", "", "mscoree.dll");
+        _sw.Set(@"Classes\CLSID\{1}\InprocServer32", "CodeBase", "file:///C:/Program%20Files/Addin/addin.dll");
+        _user.Set(@"Software\Microsoft\Office\Word\Addins\Vendor.Addin", "LoadBehavior", 3);
+        _user.Set(@"Software\Microsoft\Office\Excel\Addins\Vendor.Addin", "LoadBehavior", 2);
+
+        var found = Scan(includeFine: true);
+        Assert.Equal(2, found.Count);
+        var addin = found.Single(f => f.Where!.StartsWith("Word add-in"));
+        Assert.Equal(Mark.LooksFine, addin.Mark);
+        Assert.EndsWith(dll, addin.Where);
+        Assert.Equal(Mark.LookAtThis, found.Single(f => f.Where!.StartsWith("Active Setup")).Mark);
+    }
+
+    [Fact]
+    public void WmiConsumers_areNeverFine_andAnInlineScriptIsSuspicious()
+    {
+        _live = true;
+        var tool = File_(@"Program Files\Tool\tool.exe");
+        _sig.Map[tool] = (Signed.Yes, "Some Vendor");
+        _consumers = new[]
+        {
+            new EventConsumer("Vendor", "\"" + tool + "\"", "", "SELECT * FROM X"),
+            new EventConsumer("Inline", "", "CreateObject(\"WScript.Shell\")", "SELECT * FROM X"),
+            new EventConsumer("Unbound", "\"" + tool + "\"", "", null),
+        };
+        var found = Scan(includeFine: true).Where(f => f.Where!.StartsWith("WMI")).ToDictionary(f => f.Title, f => f.Mark);
+        Assert.Equal(Mark.LookAtThis, found["Vendor starts by itself"]);
+        Assert.Equal(Mark.Suspicious, found["Inline starts by itself"]);
+        Assert.Equal(2, found.Count);
     }
 
     [Fact]

@@ -1,3 +1,5 @@
+using System.Management;
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace Spoke.Vigil;
@@ -24,6 +26,45 @@ public sealed class LiveTarget : IWindowsTarget
     public IRegistryView? System { get; }
     public IReadOnlyList<UserProfile> Users => _users;
     public IReadOnlyList<string> Problems { get; }
+
+    public IReadOnlyList<EventConsumer> EventConsumers
+    {
+        get
+        {
+            var queries = Wmi("SELECT Name, Query FROM __EventFilter").ToDictionary(o => Text(o, "Name"), o => Text(o, "Query"), StringComparer.OrdinalIgnoreCase);
+            // a binding names both ends as object paths: ...:CommandLineEventConsumer.Name="x"
+            var bindings = Wmi("SELECT Filter, Consumer FROM __FilterToConsumerBinding").Select(o => (Filter: Text(o, "Filter"), Consumer: Text(o, "Consumer"))).ToList();
+            string? Trigger(string kind, string name)
+            {
+                var end = kind + ".Name=\"" + name + "\"";
+                var bound = bindings.FirstOrDefault(b => b.Consumer.EndsWith(end, StringComparison.OrdinalIgnoreCase)).Filter;
+                if (bound == null) return null;
+                var filter = Regex.Match(bound, "Name=\"(.*)\"").Groups[1].Value;
+                return queries.GetValueOrDefault(filter) ?? filter;
+            }
+            var list = new List<EventConsumer>();
+            foreach (var o in Wmi("SELECT Name, CommandLineTemplate, ExecutablePath FROM CommandLineEventConsumer"))
+            {
+                string name = Text(o, "Name"), line = Text(o, "CommandLineTemplate"), exe = Text(o, "ExecutablePath");
+                if (exe.Length > 0 && !line.Contains(Path.GetFileNameWithoutExtension(exe), StringComparison.OrdinalIgnoreCase)) line = ("\"" + exe + "\" " + line).Trim();
+                list.Add(new EventConsumer(name, line, "", Trigger("CommandLineEventConsumer", name)));
+            }
+            foreach (var o in Wmi("SELECT Name, ScriptFileName, ScriptText FROM ActiveScriptEventConsumer"))
+            {
+                var name = Text(o, "Name");
+                list.Add(new EventConsumer(name, Text(o, "ScriptFileName"), Text(o, "ScriptText"), Trigger("ActiveScriptEventConsumer", name)));
+            }
+            return list;
+        }
+    }
+
+    private static List<ManagementObject> Wmi(string query)
+    {
+        using var searcher = new ManagementObjectSearcher(@"root\subscription", query);
+        return searcher.Get().Cast<ManagementObject>().ToList();
+    }
+
+    private static string Text(ManagementObject o, string property) => o[property]?.ToString() ?? "";
 }
 
 public sealed class LiveRegistryView : IRegistryView
