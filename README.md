@@ -22,6 +22,7 @@ Live only (skipped on an offline target; `--live`, or Roda in-process):
 | Internet connections (2505A) | programs with open TCP connections: program file, where to, signed or not (WinVerifyTrust, embedded signature or Windows catalog, no online revocation lookup). Unsigned = "Look at this". `--names` adds a reverse-DNS name (asks the internet). Country is "not found": Vigil has no address-to-country list |
 
 | Startup (2514A) | what starts by itself, ported from Ianitor's PowerShell Startup doctor, with plain-words reasons and the three marks. Reads Run keys, startup folders (shortcuts read), Winlogon, IFEO, AppInit DLLs, services and drivers that start by themselves, scheduled tasks (live, tasks need administrator rights), and the browsers: Chrome and Edge extensions, search engine and start pages, Firefox add-ons, start page and proxy, browser policies, the Windows proxy and the hosts file. Also Active Setup, Office add-ins, LSA packages, print monitors, network providers, BootExecute, Explorer icon overlays and ShellExecute hooks, codecs, Winsock providers and (live only) WMI event subscriptions; where a place normally holds only Windows' own files, those are left out. The report lists only what to look at; `vigil startup` lists every entry. An entry switched off in Task Manager does not start by itself and is left out, like a disabled task or service; only a suspicious one stays, named as switched off. Read only: "Turn off" stays in Ianitor. |
+| Boot time (4004A) | how long Windows took to start, the typical figure over the last 10 starts Windows measured, and the programs, drivers and services it named as slowing them. "Look at this" only when Windows marked the newest start as slower, or named the same thing more than once; never "Suspicious". Windows' own measurements (Diagnostics-Performance events 100-110) need administrator rights; without them a rough time to sign-in from the System log. Offline, read from the target's log files |
 
 Not yet: the live watcher (2503C, Roda's side), the last of the Startup doctor port (a broken signature is not told from "not signed"), viruses (ClamAV is called as its own program, never built in),
 overheating (Spoke-Sincere reads the sensors, Vigil judges).
@@ -29,7 +30,7 @@ overheating (Spoke-Sincere reads the sensors, Vigil judges).
 ## Calling it
 
 ```
-vigil startup --live --json startup.json        # every startup entry on this PC, "Looks fine" too
+vigil startup --live --json startup.json        # every startup entry on this PC, "Looks fine" too, and the start-up times
 vigil check --target D:\ --json result.json     # a switched-off Windows on drive D:
 vigil check --live --json -                     # this PC, JSON on the screen
 vigil check --target D:\ --known way.rustdesk   # a program the caller set up itself is marked Known

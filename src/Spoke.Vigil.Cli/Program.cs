@@ -55,12 +55,12 @@ public static class Cli
         }
     }
 
-    private static ICheck[] StartupList() => new ICheck[] { new StartupCheck(new WinTrustChecker(), includeFine: true) };
+    private static ICheck[] StartupList() => new ICheck[] { new StartupCheck(new WinTrustChecker(), includeFine: true), new BootCheck(includeFine: true) };
 
     private const string Usage =
         "Usage: vigil check --target <drive> [--json <file>] [--known <id>]...\n" +
         "       vigil check --live [--names] [--json <file>] [--known <id>]...\n" +
-        "       vigil startup --target <drive> | --live [--json <file>]   (what starts by itself, every entry)\n" +
+        "       vigil startup --target <drive> | --live [--json <file>]   (what starts by itself and how long starting takes, every entry)\n" +
         "--names looks up a name for each remote address (asks the internet; live only).\n" +
         "JSON goes to the file, or to the screen when --json is - or left out.\n" +
         "Exit codes: 0 nothing to look at, 1 some \"Look at this\", 2 some \"Suspicious\", 10 could not run.";
