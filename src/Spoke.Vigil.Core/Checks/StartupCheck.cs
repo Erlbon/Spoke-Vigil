@@ -22,16 +22,18 @@ public sealed partial class StartupCheck : ICheck
     private const string ServicesCategory = "Services and drivers";
     private const string TaskCategory = "Scheduled tasks";
 
-    private static readonly (string Key, string Label)[] RunKeys =
+    // Approved: the list under StartupApproved where Task Manager switches the key's entries off; null where it cannot
+    private static readonly (string Key, string Label, string? Approved)[] RunKeys =
     {
-        (@"Microsoft\Windows\CurrentVersion\Run", "Run"),
-        (@"Microsoft\Windows\CurrentVersion\RunOnce", "RunOnce"),
-        (@"Microsoft\Windows\CurrentVersion\RunServices", "RunServices"),
-        (@"Microsoft\Windows\CurrentVersion\RunServicesOnce", "RunServicesOnce"),
-        (@"Microsoft\Windows\CurrentVersion\Policies\Explorer\Run", "Policies Run"),
-        (@"Wow6432Node\Microsoft\Windows\CurrentVersion\Run", "Run (32-bit)"),
-        (@"Wow6432Node\Microsoft\Windows\CurrentVersion\RunOnce", "RunOnce (32-bit)"),
+        (@"Microsoft\Windows\CurrentVersion\Run", "Run", "Run"),
+        (@"Microsoft\Windows\CurrentVersion\RunOnce", "RunOnce", null),
+        (@"Microsoft\Windows\CurrentVersion\RunServices", "RunServices", null),
+        (@"Microsoft\Windows\CurrentVersion\RunServicesOnce", "RunServicesOnce", null),
+        (@"Microsoft\Windows\CurrentVersion\Policies\Explorer\Run", "Policies Run", null),
+        (@"Wow6432Node\Microsoft\Windows\CurrentVersion\Run", "Run (32-bit)", "Run32"),
+        (@"Wow6432Node\Microsoft\Windows\CurrentVersion\RunOnce", "RunOnce (32-bit)", null),
     };
+    private const string StartupApproved = @"Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\";
     private const string RunOnceEx = @"Microsoft\Windows\CurrentVersion\RunOnceEx";
     private const string Winlogon = @"Microsoft\Windows NT\CurrentVersion\Winlogon";
     private static readonly string[] Ifeo =
@@ -71,6 +73,7 @@ public sealed partial class StartupCheck : ICheck
         public string Category = "", Where = "", Name = "", Command = "", File = "", Advice = "";
         public TurnOffKey? Off;
         public int Score;
+        public bool SwitchedOff;
         public readonly List<string> Reasons = new();
         public readonly List<string> Notes = new();
 
@@ -127,13 +130,16 @@ public sealed partial class StartupCheck : ICheck
         foreach (var e in scan.Entries)
         {
             var mark = e.Score >= 3 ? Mark.Suspicious : e.Score >= 1 ? Mark.LookAtThis : Mark.LooksFine;
-            if (mark == Mark.LooksFine && !_includeFine) continue;
+            // switched off: left out like a disabled task or service, but a suspicious file is still there to be switched on again
+            if (e.SwitchedOff ? mark != Mark.Suspicious : mark == Mark.LooksFine && !_includeFine) continue;
             var reason = string.Join(" ", e.Reasons.Concat(e.Notes).Concat(e.Advice.Length > 0 ? new[] { e.Advice } : Array.Empty<string>()));
             if (reason.Length == 0) reason = "Nothing unusual found.";
+            if (e.SwitchedOff) reason = "Switched off in Task Manager, so it does not start by itself now. " + reason;
             var id = ("startup:" + e.Category + ":" + e.Where + ":" + e.Name).ToLowerInvariant();
             yield return new Finding(
                 id, Area, ctx.KnownIds.Contains(id) ? Mark.Known : mark,
-                e.Name + " starts by itself", reason, e.Where + (e.Command.Length > 0 ? ": " + e.Command : ""), null, scan.Target.IsLive ? e.Off : null);
+                e.Name + (e.SwitchedOff ? " is switched off" : " starts by itself"), reason,
+                e.Where + (e.Command.Length > 0 ? ": " + e.Command : ""), null, scan.Target.IsLive && !e.SwitchedOff ? e.Off : null);
         }
     }
 
@@ -253,11 +259,15 @@ public sealed partial class StartupCheck : ICheck
             if (u.Hive != null) yield return (u.Hive, "Software\\", u, Label(u));
     }
 
+    // Task Manager keeps the Run value or the shortcut and writes an odd first byte here instead
+    private static bool IsSwitchedOff(IRegistryView? hive, string prefix, string list, string name)
+        => hive?.GetValue(prefix + StartupApproved + list, name) is byte[] { Length: > 0 } b && (b[0] & 1) != 0;
+
     private static void ReadRunKeys(Scan s)
     {
         foreach (var (view, prefix, user, who) in Hives(s))
         {
-            foreach (var (key, label) in RunKeys)
+            foreach (var (key, label, approved) in RunKeys)
             {
                 if (user != null && key.StartsWith("Wow6432Node", StringComparison.OrdinalIgnoreCase)) continue;
                 var kp = prefix + key;
@@ -266,6 +276,7 @@ public sealed partial class StartupCheck : ICheck
                     if (view.GetValue(kp, name) is not string cmd) continue;
                     var nm = name.Length > 0 ? name : "(Default)";
                     var e = AddCommandEntry(s, RunCategory, label + ", " + who, nm, cmd, user?.ProfileDir);
+                    e.SwitchedOff = approved != null && IsSwitchedOff(view, prefix, approved, name);
                     e.Off = new TurnOffKey("run-value", (user == null ? @"HKLM\SOFTWARE\" : @"HKCU\Software\") + key, name);
                     if (nm.StartsWith('!') || nm.StartsWith('*')) e.Add(0, "The name starts with ! or *, so it also runs in Safe mode.");
                 }
@@ -319,6 +330,9 @@ public sealed partial class StartupCheck : ICheck
                 var name = Path.GetFileName(file);
                 if (name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
                 var e = new Entry { Category = FolderCategory, Where = "Startup folder, " + fd.Who, Name = name, Command = file, Off = new TurnOffKey("startup-file", file) };
+                e.SwitchedOff = fd.User == null
+                    ? IsSwitchedOff(s.Target.Software, "", "StartupFolder", name)
+                    : IsSwitchedOff(fd.User.Hive, "Software\\", "StartupFolder", name);
                 if (fd.Moved) e.Add(1, "The startup folder was moved to another place in the registry.");
                 if (Path.GetExtension(file).Equals(".lnk", StringComparison.OrdinalIgnoreCase))
                 {

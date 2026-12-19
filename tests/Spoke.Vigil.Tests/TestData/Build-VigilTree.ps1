@@ -46,6 +46,27 @@ if ($Sample) {
     $software += @{ K = "Microsoft\SystemCertificates\ROOT\Certificates\$thumbWin"; V = [ordered]@{ Blob = @('BINARY', $blobWin) } }
     $software += @{ K = "Microsoft\SystemCertificates\ROOT\Certificates\$thumbAdded"; V = [ordered]@{ Blob = @('BINARY', $blobAdded) } }
     $alice += @{ K = "Software\Microsoft\SystemCertificates\Root\Certificates\$thumbAdded"; V = [ordered]@{ Blob = @('BINARY', $blobAdded) } }
+
+    # startup entries, switched off and on as Task Manager does it (StartupApproved: an odd first byte is off)
+    New-File 'Program Files\Sample\app.exe'
+    New-File 'Users\alice\AppData\Roaming\svchost.exe'                   # switched off, but suspicious
+    New-File 'ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp\common-off.exe'
+    New-File 'Users\alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\mine-off.exe'
+    # made long ago: a new unsigned file in AppData would be suspicious by itself
+    $mine = Join-Path $Root 'Users\alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\mine-off.exe'
+    foreach ($p in $mine, (Split-Path -Parent $mine)) { (Get-Item -LiteralPath $p -Force).CreationTime = [datetime]'2020-01-01' }
+    $off = @('BINARY', [byte[]](3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+    $on = @('BINARY', [byte[]](2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+    $cv = 'Microsoft\Windows\CurrentVersion'
+    $app = @('SZ', 'C:\Program Files\Sample\app.exe')
+    $software += @{ K = "$cv\Run"; V = [ordered]@{ 'PC on' = $app; 'PC off' = $app } }
+    $software += @{ K = "Wow6432Node\$cv\Run"; V = [ordered]@{ 'PC 32-bit off' = $app } }
+    $software += @{ K = "$cv\Explorer\StartupApproved\Run"; V = [ordered]@{ 'PC on' = $on; 'PC off' = $off } }
+    $software += @{ K = "$cv\Explorer\StartupApproved\Run32"; V = [ordered]@{ 'PC 32-bit off' = $off } }
+    $software += @{ K = "$cv\Explorer\StartupApproved\StartupFolder"; V = [ordered]@{ 'common-off.exe' = $off } }
+    $alice += @{ K = "Software\$cv\Run"; V = [ordered]@{ 'User off' = $app; 'Fake svchost' = @('SZ', 'C:\Users\alice\AppData\Roaming\svchost.exe') } }
+    $alice += @{ K = "Software\$cv\Explorer\StartupApproved\Run"; V = [ordered]@{ 'User off' = $off; 'Fake svchost' = $off } }
+    $alice += @{ K = "Software\$cv\Explorer\StartupApproved\StartupFolder"; V = [ordered]@{ 'mine-off.exe' = $off } }
 }
 
 Write-TestHive -Path (Join-Path $cfg 'SOFTWARE') -Spec $software -FileName 'SOFTWARE'
