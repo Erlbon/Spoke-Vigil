@@ -71,6 +71,8 @@ public sealed partial class StartupCheck : ICheck
     private sealed class Entry
     {
         public string Category = "", Where = "", Name = "", Command = "", File = "", Advice = "";
+        /// <summary>What the finding id holds instead of Name, where the name does not tell two entries apart.</summary>
+        public string? IdName;
         public TurnOffKey? Off;
         public int Score;
         /// <summary>Why it does not start by itself, in plain words; null when it does.</summary>
@@ -144,7 +146,7 @@ public sealed partial class StartupCheck : ICheck
             var reason = string.Join(" ", e.Reasons.Concat(e.Notes).Concat(e.Advice.Length > 0 ? new[] { e.Advice } : Array.Empty<string>()));
             if (reason.Length == 0) reason = "Nothing unusual found.";
             if (e.SwitchedOff != null) reason = e.SwitchedOff + " " + reason;
-            var key = ("startup:" + e.Category + ":" + e.Where + ":" + e.Name).ToLowerInvariant();
+            var key = ("startup:" + e.Category + ":" + e.Where + ":" + (e.IdName ?? e.Name)).ToLowerInvariant();
             // callers keep entries by id, so two of the same name must not share one
             var id = key;
             for (var n = 2; !ids.Add(id); n++) id = key + "#" + n;
@@ -174,7 +176,9 @@ public sealed partial class StartupCheck : ICheck
         AddArgReasons(e, cmdArgs);
         if (f.Place == "away") { e.Add(0, "On another drive (" + file.Substring(0, Math.Min(3, file.Length)) + "), not checked from here."); return; }
         if (!f.Exists)
-            e.Add(1, "The file it starts is not there (perhaps left over from an uninstall). Turning it off is harmless.");
+            e.Add(1, "The file it starts is not there (perhaps left over from an uninstall). " + (e.Category is HookCategory or WinsockCategory
+                ? "Leave the entry to that program's uninstaller: removing it by hand can break Windows."
+                : "Turning it off is harmless."));
         else
         {
             switch (f.Place)

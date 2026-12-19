@@ -108,10 +108,13 @@ public static class BootHistory
         var starts = summaries.Select(s => s.Start).ToList();
         var system = Events(systemXml);
         var signIns = system.Where(e => e.Id == 7001).Select(e => e.Written).OrderBy(t => t).ToList();
-        foreach (var begin in system.Where(e => e.Id == 12).Select(e => e.Written))
+        var begins = system.Where(e => e.Id == 12).Select(e => e.Written).OrderBy(t => t).ToList();
+        foreach (var begin in begins)
         {
             if (summaries.Any(s => (s.Start.At - begin).Duration() < TimeSpan.FromMinutes(3))) continue;   // Windows measured this one
-            var signIn = signIns.FirstOrDefault(t => t > begin && t < begin.AddMinutes(30));
+            // a sign-in after the next start of Windows belongs to that one
+            var until = begins.Where(t => t > begin).Append(begin.AddMinutes(30)).Min();
+            var signIn = signIns.FirstOrDefault(t => t > begin && t < until);
             if (signIn != default) starts.Add(new BootStart(begin, (signIn - begin).TotalMilliseconds, 0, 0, false, true));
         }
         return starts.OrderByDescending(s => s.At).ToList();

@@ -36,7 +36,9 @@ public class BootCheckTests
     public void WithoutWindowsOwnMeasurement_theSystemLogGivesARoughFigure_andAWaitAtTheSignInScreenIsNotBootTime()
     {
         var system = Event(12, "2026-12-12T08:00:00Z") + Event(7001, "2026-12-12T08:25:00Z")
-                   + Event(12, "2026-12-11T08:00:00Z") + Event(7001, "2026-12-11T08:00:50Z");
+                   + Event(12, "2026-12-11T08:00:00Z") + Event(7001, "2026-12-11T08:00:50Z")
+                   // restarted at the sign-in screen: the next start's sign-in is not this one's
+                   + Event(12, "2026-12-11T07:59:00Z");
 
         var f = Assert.Single(BootCheck.Judge(BootHistory.Parse("", system)));
         Assert.Equal(Mark.LooksFine, f.Mark);

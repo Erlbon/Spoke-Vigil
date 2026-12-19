@@ -21,8 +21,7 @@ public sealed class BootCheck : ICheck
     public IEnumerable<Finding> Run(IWindowsTarget target, CheckContext context)
     {
         foreach (var f in Judge(BootHistory.Read(target, context.Notes)))
-            if (context.KnownIds.Contains(f.Id)) yield return f with { Mark = Mark.Known };
-            else if (_includeFine || f.Mark != Mark.LooksFine) yield return f;
+            if (_includeFine || f.Mark != Mark.LooksFine) yield return context.KnownIds.Contains(f.Id) ? f with { Mark = Mark.Known } : f;
     }
 
     public static IEnumerable<Finding> Judge(IReadOnlyList<BootStart> starts)

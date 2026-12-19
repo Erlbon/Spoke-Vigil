@@ -543,12 +543,71 @@ public sealed class StartupCheckTests : IDisposable
         _user.Set(@"Software\Microsoft\Office\Word\Addins\Vendor.Addin", "LoadBehavior", 3);
         _user.Set(@"Software\Microsoft\Office\Excel\Addins\Vendor.Addin", "LoadBehavior", 2);
 
+        // an add-in for all users that bob switched off, and one loaded from another computer
+        _sw.Set(@"Microsoft\Office\Word\Addins\Machine.Addin", "LoadBehavior", 3);
+        _user.Set(@"Software\Microsoft\Office\Word\Addins\Machine.Addin", "LoadBehavior", 2);
+        _user.Set(@"Software\Microsoft\Office\Word\Addins\Net.Addin", "LoadBehavior", 3);
+        _user.Set(@"Software\Microsoft\Office\Word\Addins\Net.Addin", "Manifest", "file://server/share/net.vsto|vstolocal");
+
         var found = Scan(includeFine: true);
-        Assert.Equal(2, found.Count);
-        var addin = found.Single(f => f.Where!.StartsWith("Word add-in"));
+        Assert.Equal(3, found.Count);
+        Assert.Equal(Mark.LookAtThis, found.Single(f => f.Title.StartsWith("Net.Addin")).Mark);
+        var addin = found.Single(f => f.Where!.StartsWith("Word add-in Vendor"));
         Assert.Equal(Mark.LooksFine, addin.Mark);
         Assert.EndsWith(dll, addin.Where);
         Assert.Equal(Mark.LookAtThis, found.Single(f => f.Where!.StartsWith("Active Setup")).Mark);
+    }
+
+    [Fact]
+    public void AWindowsProgramHandedSomethingElseToRun_isNotHidden()
+    {
+        foreach (var name in new[] { "rundll32.exe", "shell32.dll", "mscories.dll", "explorer.exe" })
+            _sig.Map[File_(@"Windows\System32\" + name)] = (Signed.Yes, "Microsoft Windows");
+        const string active = @"Microsoft\Active Setup\Installed Components\";
+        _sw.Set(active + "{own}", "StubPath", @"C:\Windows\System32\rundll32.exe C:\Windows\System32\mscories.dll,Install");
+        _sw.Set(active + "{dll}", "StubPath", @"rundll32.exe shell32.dll,ShellExec_RunDLL C:\Users\bob\AppData\Roaming\evil.exe");
+        _sw.Set(active + "{exe}", "StubPath", @"C:\Windows\System32\explorer.exe evil.exe");
+
+        var found = Scan();
+        Assert.Equal(new[] { "{dll} starts by itself", "{exe} starts by itself" }, found.Select(f => f.Title).Order());
+        Assert.All(found, f => Assert.Equal(Mark.LookAtThis, f.Mark));
+    }
+
+    [Fact]
+    public void Offline_aFileThatOnlySaysItIsWindowsOwn_staysInTheFullList()
+    {
+        // a real file for its Microsoft version details; the fake signature check says it is not signed
+        var claimed = Path.Combine(_root, "Windows", "System32", "claimed.dll");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "where.exe"), claimed);
+        _sys.Set(@"CurrentControlSet\Control\Lsa", "Authentication Packages", new[] { "claimed" });
+
+        Assert.Empty(Scan());
+        var f = Assert.Single(Scan(includeFine: true));
+        Assert.Equal(Mark.LooksFine, f.Mark);
+        Assert.Contains("cannot be checked", f.Reason);
+    }
+
+    [Fact]
+    public void TwoCodecsOfTheSameName_haveIdsThatHoldTheirPath()
+    {
+        File_(@"Windows\System32\x.dll");
+        File_(@"Windows\SysWOW64\x.dll");
+        _sw.Set(@"Microsoft\Windows NT\CurrentVersion\Drivers32", "vidc.x", "x.dll");
+        _sw.Set(@"Wow6432Node\Microsoft\Windows NT\CurrentVersion\Drivers32", "vidc.x", "x.dll");
+
+        var ids = Scan(includeFine: true).Select(f => f.Id).Order().ToList();
+        Assert.Equal(2, ids.Count);
+        Assert.EndsWith(@"windows\system32\x.dll", ids[0]);
+        Assert.EndsWith(@"windows\syswow64\x.dll", ids[1]);
+    }
+
+    [Fact]
+    public void AWmiConsumersProgramAndBinding_areReadAsWindowsWritesThem()
+    {
+        Assert.Equal(@"""C:\a b\evil.exe"" -run", LiveTarget.ConsumerCommand(@"C:\a b\evil.exe", "evil.exe -run"));
+        Assert.Equal(@"""C:\a b\evil.exe"" -run", LiveTarget.ConsumerCommand(@"C:\a b\evil.exe", @"""C:\a b\evil.exe"" -run"));
+        Assert.Equal(@"""C:\a b\evil.exe"" -run", LiveTarget.ConsumerCommand(@"C:\a b\evil.exe", "-run"));
+        Assert.True(LiveTarget.Binds(@"\\PC\root\subscription:CommandLineEventConsumer.Name=""a\\b""", "CommandLineEventConsumer", @"a\b"));
     }
 
     [Fact]

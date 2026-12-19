@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 
 namespace Spoke.Vigil;
 
@@ -33,15 +34,53 @@ public sealed partial class StartupCheck
     }
 
     /// <summary>An entry in a place that is mostly Windows' own: those files are left out, so that what was added stands out.</summary>
-    private static void AddHook(Scan s, string category, string where, string name, string command, string file, string args, string note)
+    private static void AddHook(Scan s, string category, string where, string name, string command, string file, string args, string note, string? idName = null)
     {
         var argsAlone = new Entry();
         AddArgReasons(argsAlone, args);
-        if (argsAlone.Score == 0 && IsWindowsOwn(s, file)) return;
-        var e = new Entry { Category = category, Where = where, Name = name, Command = command };
+        var own = argsAlone.Score == 0 && IsWindowsOwn(s, file);
+        var passesOn = own && PassesOn(s, command, args);
+        // offline, "Windows' own" can be only what the file says of itself: such an entry is listed, as Looks fine
+        var proven = own && s.Facts.Facts(file).SigKind == "ms";
+        if (proven && !passesOn) return;
+        var e = new Entry { Category = category, Where = where, Name = name, Command = command, IdName = idName };
         e.Add(0, note);
-        AddFileReasons(s, e, file, args);
+        if (passesOn)
+        {
+            e.Add(1, "It starts a Windows program and hands it something else to run.");
+            AddAgainst(s, e, file, args);
+        }
+        else if (own) e.Add(0, "Says it is a Windows file; its signature cannot be checked on a switched-off Windows.");
+        else AddFileReasons(s, e, file, args);
         s.Entries.Add(e);
+    }
+
+    // for a way of starting that a good signature does not make ordinary: only what counts against the file is added
+    private static void AddAgainst(Scan s, Entry e, string file, string args)
+    {
+        var alone = new Entry { Category = e.Category };
+        AddFileReasons(s, alone, file, args);
+        foreach (var reason in alone.Reasons) e.Add(1, reason);
+        foreach (var note in alone.Notes) e.Add(0, note);
+    }
+
+    // they take the script itself as words, so the files they name do not tell what they run
+    private static readonly string[] Interpreters = { "cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe" };
+
+    // a Windows program given something from outside the Windows folder, as rundll32 and explorer can be
+    private static bool PassesOn(Scan s, string command, string args)
+    {
+        if (Array.IndexOf(Interpreters, Path.GetFileName(s.Facts.Split(command, null).Exe).ToLowerInvariant()) >= 0) return true;
+        foreach (Match match in Regex.Matches(args, "\"[^\"]*\"|[^\\s,\"]+"))
+        {
+            var word = match.Value.Trim('"');
+            if (!word.Contains('\\') && !Regex.IsMatch(word, @"\.(exe|com|dll|scr|cpl|msi|bat|cmd|vbs|js|ps1|hta|lnk)$", RegexOptions.IgnoreCase)) continue;
+            var path = s.Facts.Expand(word, null);
+            var inWindows = path.Contains('\\') ? s.Facts.PlaceOf(path) == "windows"
+                : new[] { "System32", "SysWOW64", "" }.Any(d => File.Exists(Path.Combine(s.Facts.Root, "Windows", d, path)));
+            if (!inWindows) return true;
+        }
+        return false;
     }
 
     // a bare file name in these lists is a file in System32 (SysWOW64 for the 32-bit lists)
@@ -78,39 +117,64 @@ public sealed partial class StartupCheck
 
     // ---- Office ----
 
-    private static string FromFileUrl(string text) => text.StartsWith("file:///", StringComparison.OrdinalIgnoreCase)
-        ? Uri.UnescapeDataString(text.Substring(8)).Replace('/', '\\')
-        : text;
+    private static string FromFileUrl(string text)
+        => text.StartsWith("file:", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(text, UriKind.Absolute, out var url) ? url.LocalPath : text;
+
+    private static readonly (string Key, string Bits)[] OfficeKeys = { (@"Microsoft\Office", ""), (@"Wow6432Node\Microsoft\Office", " (32-bit)") };
 
     private static void ReadOfficeAddins(Scan s)
     {
-        foreach (var (view, prefix, user, who) in Hives(s))
-            foreach (var (office, bits) in new[] { (@"Microsoft\Office", ""), (@"Wow6432Node\Microsoft\Office", " (32-bit)") })
-            {
-                if (user != null && bits.Length > 0) continue;
-                foreach (var app in view.SubKeyNames(prefix + office))
+        var users = s.Target.Users.Where(u => u.Hive != null).ToList();
+        var forAll = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var machine = s.Target.Software;
+        if (machine != null)
+            foreach (var (office, bits) in OfficeKeys)
+                foreach (var (app, id, key, load) in Addins(machine, office))
                 {
-                    var addins = prefix + office + "\\" + app + @"\Addins";
-                    foreach (var id in view.SubKeyNames(addins))
-                    {
-                        var key = addins + "\\" + id;
-                        if (view.GetValue(key, "LoadBehavior") is not int load || load is 8 or 9) continue;   // 8, 9: only when asked for
-                        var name = view.GetValue(key, "FriendlyName") is string n && n.Length > 0 ? IndirectText(s, n) : id;
-                        var e = new Entry { Category = OfficeCategory, Where = app + " add-in " + id + ", " + who + bits, Name = name, Command = id };
-                        // 3 and 16 load with the program; Office writes 2 (or 0) when one is switched off
-                        if (load is not (3 or 16)) e.SwitchedOff = "Switched off in " + app + ", so it does not load by itself now.";
-                        e.Add(0, "Loads when " + app + " starts, not at sign-in.");
-                        if (view.GetValue(key, "Manifest") is string manifest && manifest.Length > 0) AddManifest(s, e, manifest, user);
-                        else
-                        {
-                            var file = AddinFile(s, user, id);
-                            if (file.Length == 0) e.Add(0, "Its file is not registered where Vigil looks, so it was not checked.");
-                            else { e.Command = file; AddFileReasons(s, e, file, ""); }
-                        }
-                        s.Entries.Add(e);
-                    }
+                    forAll.Add(app + "\\" + id);
+                    // what a user ticks or unticks is written in their own hive, and wins for them
+                    var choice = @"Software\Microsoft\Office\" + app + @"\Addins\" + id;
+                    var loads = users.Select(u => (User: (string?)u.Name, Load: u.Hive!.GetValue(choice, "LoadBehavior") as int? ?? load)).ToList();
+                    if (loads.Count == 0) loads.Add((null, load));
+                    AddOfficeAddin(s, machine, key, app, id, "all users" + bits, null, loads);
                 }
+        foreach (var u in users)
+            foreach (var (app, id, key, load) in Addins(u.Hive!, @"Software\Microsoft\Office"))
+            {
+                // a user's key for an add-in of all users is their choice about it, not a second add-in
+                if (forAll.Contains(app + "\\" + id) && u.Hive!.GetValue(key, "Manifest") == null && AddinFile(s, u, id) == AddinFile(s, null, id)) continue;
+                AddOfficeAddin(s, u.Hive!, key, app, id, Label(u), u, new List<(string?, int)> { (null, load) });
             }
+    }
+
+    private static IEnumerable<(string App, string Id, string Key, int Load)> Addins(IRegistryView view, string office)
+    {
+        foreach (var app in view.SubKeyNames(office))
+            foreach (var id in view.SubKeyNames(office + "\\" + app + @"\Addins"))
+            {
+                var key = office + "\\" + app + @"\Addins\" + id;
+                if (view.GetValue(key, "LoadBehavior") is int load) yield return (app, id, key, load);
+            }
+    }
+
+    private static void AddOfficeAddin(Scan s, IRegistryView view, string key, string app, string id, string who, UserProfile? user, List<(string? User, int Load)> loads)
+    {
+        if (loads.All(l => l.Load is 8 or 9)) return;   // 8, 9: only when asked for
+        var name = view.GetValue(key, "FriendlyName") is string n && n.Length > 0 ? IndirectText(s, n) : id;
+        var e = new Entry { Category = OfficeCategory, Where = app + " add-in " + id + ", " + who, Name = name, Command = id };
+        // 3 and 16 load with the program; Office writes 2 (or 0) when one is switched off
+        var off = loads.Where(l => l.Load is not (3 or 16 or 8 or 9)).ToList();
+        if (!loads.Any(l => l.Load is 3 or 16)) e.SwitchedOff = "Switched off in " + app + ", so it does not load by itself now.";
+        else if (off.Count > 0) e.Add(0, "Switched off for user " + string.Join(", ", off.Select(l => l.User)) + ".");
+        e.Add(0, "Loads when " + app + " starts, not at sign-in.");
+        if (view.GetValue(key, "Manifest") is string manifest && manifest.Length > 0) AddManifest(s, e, manifest, user);
+        else
+        {
+            var file = AddinFile(s, user, id);
+            if (file.Length == 0) e.Add(0, "Its file is not registered where Vigil looks, so it was not checked.");
+            else { e.Command = file; AddFileReasons(s, e, file, ""); }
+        }
+        s.Entries.Add(e);
     }
 
     // a .NET add-in made with Visual Studio is named by its manifest, which carries no Authenticode signature
@@ -118,7 +182,7 @@ public sealed partial class StartupCheck
     {
         var path = s.Facts.Expand(FromFileUrl(manifest.Split('|')[0]), user?.ProfileDir);
         e.Command = path;
-        if (path.StartsWith("http", StringComparison.OrdinalIgnoreCase)) { e.Add(2, "Loaded from a web address."); return; }
+        if (path.StartsWith("http", StringComparison.OrdinalIgnoreCase) || path.StartsWith(@"\\")) { e.Add(2, "Loaded from a web address or another computer."); return; }
         var f = s.Facts.Facts(path);
         if (f.Place != "away" && !f.Exists) e.Add(1, "Its manifest file is not there (perhaps left over from an uninstall).");
         else if (f.Place == "user") e.Add(1, "In a folder that any program can write to (AppData, Temp, Downloads), without admin rights.");
@@ -191,7 +255,7 @@ public sealed partial class StartupCheck
         foreach (var file in loads.Where(l => l.File.Length > 0).GroupBy(l => l.File, StringComparer.OrdinalIgnoreCase))
         {
             var names = string.Join(", ", file.Select(l => l.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase));
-            AddHook(s, category, where, Path.GetFileName(file.Key), file.Key, file.Key, "", note + " Registered as: " + names + ".");
+            AddHook(s, category, where, Path.GetFileName(file.Key), file.Key, file.Key, "", note + " Registered as: " + names + ".", s.Facts.Rel(file.Key));
         }
     }
 
@@ -268,12 +332,8 @@ public sealed partial class StartupCheck
             }
             if (c.Command.Length > 0)
             {
-                // a good signature does not make this way of starting ordinary, so only what counts against the file is added
-                var file = new Entry();
                 var sc = s.Facts.Split(c.Command, null);
-                AddFileReasons(s, file, sc.File, sc.Args);
-                foreach (var reason in file.Reasons) e.Add(1, reason);
-                foreach (var note in file.Notes) e.Add(0, note);
+                AddAgainst(s, e, sc.File, sc.Args);
             }
             s.Entries.Add(e);
         }
