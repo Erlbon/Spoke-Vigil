@@ -1,3 +1,4 @@
+using System.Text;
 using Registry;
 using Registry.Abstractions;
 
@@ -68,18 +69,24 @@ public sealed class HiveRegistryView : IRegistryView
         => _hive.GetKey(Map(path))?.SubKeys.Select(k => k.KeyName).ToList() ?? new List<string>();
 
     public IReadOnlyList<string> ValueNames(string path)
-        => _hive.GetKey(Map(path))?.Values.Select(v => v.ValueName).ToList() ?? new List<string>();
+        => _hive.GetKey(Map(path))?.Values.Select(v => v.ValueName == Unnamed ? "" : v.ValueName).ToList() ?? new List<string>();
+
+    // the parser's name for a key's unnamed value; the live registry calls it ""
+    private const string Unnamed = "(default)";
 
     public object? GetValue(string path, string name)
     {
         var key = _hive.GetKey(Map(path));
-        var v = key?.Values.FirstOrDefault(x => x.ValueName.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var wanted = name.Length == 0 ? Unnamed : name;
+        var v = key?.Values.FirstOrDefault(x => x.ValueName.Equals(wanted, StringComparison.OrdinalIgnoreCase));
         if (v == null) return null;
         switch (v.ValueType)
         {
             case "RegDword": return int.TryParse(v.ValueData, out var i) ? i : v.ValueData;
             case "RegQword": return long.TryParse(v.ValueData, out var l) ? l : v.ValueData;
             case "RegBinary": return v.ValueDataRaw;
+            // ValueData joins the strings with spaces; they end at the first empty one
+            case "RegMultiSz": return Encoding.Unicode.GetString(v.ValueDataRaw).Split("\0\0")[0].Split('\0', StringSplitOptions.RemoveEmptyEntries);
             default: return v.ValueData;
         }
     }

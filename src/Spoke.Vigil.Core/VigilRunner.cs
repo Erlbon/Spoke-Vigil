@@ -15,6 +15,7 @@ public static class VigilRunner
         new AntivirusCheck(),       // 2504A, live only
         new ConnectionsCheck(new WindowsConnectionSource(), new WinTrustChecker(), addressNames), // 2505A, live only
         new StartupCheck(new WinTrustChecker()), // 2514A: what starts by itself; only what to look at (vigil startup lists all)
+        new BootCheck(),            // 4004A: how long starting takes, and what Windows says slows it
     };
 
     public static VigilReport Run(IWindowsTarget target, IEnumerable<ICheck>? checks = null, IEnumerable<string>? knownIds = null)

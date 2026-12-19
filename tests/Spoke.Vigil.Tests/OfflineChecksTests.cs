@@ -74,6 +74,18 @@ public class OfflineChecksTests
     }
 
     [Fact]
+    public void Startup_reads_multi_line_and_unnamed_values_from_the_real_hives()
+    {
+        using var w = new FakeWindows(sample: true);
+        using var t = new OfflineTarget(w.Root);
+        var report = VigilRunner.Run(t, new ICheck[] { new StartupCheck(new WinTrustChecker()) });
+        var titles = report.Findings.Select(f => f.Title).ToList();
+        Assert.Contains("acmepkg starts by itself", titles);
+        Assert.Contains("otherpkg starts by itself", titles);
+        Assert.Contains("overlay.dll starts by itself", titles);
+    }
+
+    [Fact]
     public void A_program_the_caller_set_up_itself_is_marked_known()
     {
         using var w = new FakeWindows(sample: true);

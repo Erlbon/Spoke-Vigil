@@ -1,3 +1,5 @@
+using System.Management;
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace Spoke.Vigil;
@@ -24,6 +26,57 @@ public sealed class LiveTarget : IWindowsTarget
     public IRegistryView? System { get; }
     public IReadOnlyList<UserProfile> Users => _users;
     public IReadOnlyList<string> Problems { get; }
+
+    public IReadOnlyList<EventConsumer> EventConsumers
+    {
+        get
+        {
+            var queries = Wmi("SELECT Name, Query FROM __EventFilter").ToDictionary(o => Text(o, "Name"), o => Text(o, "Query"), StringComparer.OrdinalIgnoreCase);
+            // a binding names both ends as object paths: ...:CommandLineEventConsumer.Name="x"
+            var bindings = Wmi("SELECT Filter, Consumer FROM __FilterToConsumerBinding").Select(o => (Filter: Text(o, "Filter"), Consumer: Text(o, "Consumer"))).ToList();
+            string? Trigger(string kind, string name)
+            {
+                var bound = bindings.FirstOrDefault(b => Binds(b.Consumer, kind, name)).Filter;
+                if (bound == null) return null;
+                var filter = Regex.Match(bound, "Name=\"(.*)\"").Groups[1].Value.Replace("\\\"", "\"").Replace("\\\\", "\\");
+                return queries.GetValueOrDefault(filter) ?? filter;
+            }
+            var list = new List<EventConsumer>();
+            foreach (var o in Wmi("SELECT Name, CommandLineTemplate, ExecutablePath FROM CommandLineEventConsumer"))
+            {
+                string name = Text(o, "Name"), line = Text(o, "CommandLineTemplate"), exe = Text(o, "ExecutablePath");
+                list.Add(new EventConsumer(name, ConsumerCommand(exe, line), "", Trigger("CommandLineEventConsumer", name)));
+            }
+            foreach (var o in Wmi("SELECT Name, ScriptFileName, ScriptText FROM ActiveScriptEventConsumer"))
+            {
+                var name = Text(o, "Name");
+                list.Add(new EventConsumer(name, Text(o, "ScriptFileName"), Text(o, "ScriptText"), Trigger("ActiveScriptEventConsumer", name)));
+            }
+            return list;
+        }
+    }
+
+    /// <summary>What a command consumer runs, as one command line: ExecutablePath, when set, is the program, and the template
+    /// may repeat its name first.</summary>
+    public static string ConsumerCommand(string executable, string template)
+    {
+        if (executable.Length == 0) return template;
+        var name = Regex.Escape(Path.GetFileNameWithoutExtension(executable));
+        var first = "^\\s*(\"([^\"]*\\\\)?" + name + "(\\.exe)?\"|(([A-Za-z]:|%[^%]+%)[^\"/]*?\\\\)?" + name + "(\\.exe)?)(?=\\s|$)";
+        return ("\"" + executable + "\" " + Regex.Replace(template, first, "", RegexOptions.IgnoreCase).Trim()).Trim();
+    }
+
+    /// <summary>Does a binding's Consumer (an object path) name this consumer? WMI writes \ and " in a name escaped.</summary>
+    public static bool Binds(string consumerPath, string kind, string name)
+        => consumerPath.EndsWith(kind + ".Name=\"" + name.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"", StringComparison.OrdinalIgnoreCase);
+
+    private static List<ManagementObject> Wmi(string query)
+    {
+        using var searcher = new ManagementObjectSearcher(@"root\subscription", query);
+        return searcher.Get().Cast<ManagementObject>().ToList();
+    }
+
+    private static string Text(ManagementObject o, string property) => o[property]?.ToString() ?? "";
 }
 
 public sealed class LiveRegistryView : IRegistryView
