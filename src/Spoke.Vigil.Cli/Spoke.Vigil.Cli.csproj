@@ -10,6 +10,10 @@
     <RootNamespace>Spoke.Vigil.Cli</RootNamespace>
     <AssemblyName>vigil</AssemblyName>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- self-contained like Roda.exe: Roda's setup puts vigil.exe beside it, on the same runtime -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 
   <ItemGroup>

@@ -3,7 +3,7 @@
 The PC's watchman. It finds what is wrong with a PC and says so in plain words, with three marks:
 **Looks fine**, **Look at this**, **Suspicious** (and **Known** for things the caller set up itself).
 
-Vigil is an engine for [Roda](https://github.com/Erlbon/Roda) (live, on the running PC) and for Ianitor
+Vigil is a program of its own for [Roda](https://github.com/Erlbon/Roda) (live, on the running PC) and for Ianitor
 (offline, on a switched-off Windows). It only reads; it never changes the PC it checks.
 
 ## What is in the first build
@@ -14,7 +14,7 @@ Vigil is an engine for [Roda](https://github.com/Erlbon/Roda) (live, on the runn
 | Ways into this PC (2501B) | remote-control programs, Remote Desktop, an SSH server, Tailscale, shared folders | `remote-access-list.json`, every entry with its public source |
 | Added root certificates (2502A) | trusted roots that are not in Microsoft's own list, for the PC and each user | `windows-roots.json` (545 thumbprints, from `certutil -generateSSTFromWU`; regenerate freely) and `windows-required-roots.json` (the 12 roots Microsoft says Windows requires, kept by hand) |
 
-Live only (skipped on an offline target; `--live`, or Roda in-process):
+Live only (skipped on an offline target):
 
 | Check | What it does |
 |---|---|
@@ -40,7 +40,22 @@ Exit codes: `0` nothing to look at, `1` some "Look at this", `2` some "Suspiciou
 The JSON holds `mode`, `target`, `at`, `exitCode`, `notes` (what could not be read) and `findings`
 (`id`, `area`, `mark`, `title`, `reason`, `where`, `source`, and on a live PC for some Startup entries `off`: where the entry lives, so a caller can turn it off; Vigil itself never writes).
 
-Roda uses the class library `Spoke.Vigil.Core` directly (`VigilRunner.Run(new LiveTarget())`).
+## How Roda uses it
+
+As a separate program. Roda loads none of this code: it starts `vigil.exe` and reads the JSON from the screen. A release
+of Vigil can therefore be put in place without a new Roda. Between the two:
+
+| What | Rule |
+|---|---|
+| `vigil check --live` | "Check this PC" |
+| `vigil startup --live --no-boot [--new]` | The Startup list; `--new` for Roda's watcher, which asks about an entry because it is new |
+| Exit codes `0`, `1`, `2` | The JSON is on the screen. Anything else: the reason is on standard error |
+| The JSON | Fields are added, never renamed or removed. `mark` stays one of the four, and an entry's `id` and `off` keep their form: Roda remembers kept entries by `id` and turns entries off by `off` |
+| `part.json` | The channel these rules make up, and the oldest Roda that follows them. A change that breaks them needs a new channel number |
+
+Roda's setup carries a starting copy, built from the git submodule `Spokes/Spoke-Vigil`. Roda's Spokes page puts a newer
+release in a folder of its own, and Roda runs whichever of the two is newer. What Roda reads as administrator it reads
+with the starting copy, so nothing outside Roda's own folder is run with those rights.
 
 Offline, Vigil copies each registry hive (and its change logs) to a scratch folder and reads the copy.
 The target is never written to.
@@ -49,6 +64,7 @@ The target is never written to.
 
 ```
 dotnet test SpokeVigil.slnx
+.\pack.ps1                     # release\: the zip, part.json and SHA256SUMS for a GitHub release
 .\Publish-Vigil.ps1            # vigil.exe: self-contained .NET 10, one file, runs where no .NET is installed
 ```
 
