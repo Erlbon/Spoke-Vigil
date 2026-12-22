@@ -88,6 +88,13 @@ public class CliTests
         Assert.Contains("Dummy starts by itself", stdout);   // the Run value in the fake SOFTWARE hive, "Looks fine"
         Assert.Contains("\"mark\": \"looksFine\"", stdout);
 
+        // what Roda's watcher asks for: the same entries, without the start-up times
+        var (_, asNew, _) = Run("startup", "--target", w.Root, "--new", "--no-boot");
+        Assert.Contains("Dummy starts by itself", asNew);
+        Assert.Contains("Start-up times", stdout);
+        Assert.DoesNotContain("Start-up times", asNew);
+        Assert.Equal(10, Run("check", "--target", w.Root, "--no-boot").code);
+
         var (names, _, err) = Run("startup", "--live", "--names");
         Assert.Equal(10, names);
         Assert.Contains("--names only works", err);

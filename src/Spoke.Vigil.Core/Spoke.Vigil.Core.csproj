@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Spoke-Vigil core: the checks, shared by Roda (in-process, live) and vigil.exe (offline and live). -->
+  <!-- Spoke-Vigil core: the checks, offline and live, that vigil.exe runs. -->
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>

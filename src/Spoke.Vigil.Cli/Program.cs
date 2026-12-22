@@ -18,6 +18,8 @@ public static class Cli
         string? target = null, json = null;
         var live = false;
         var names = false;
+        var asNew = false;
+        var boot = true;
         var known = new List<string>();
         for (var i = 1; i < args.Length; i++)
         {
@@ -28,6 +30,8 @@ public static class Cli
                 case "--known" when i + 1 < args.Length: known.Add(args[++i]); break;
                 case "--live": live = true; break;
                 case "--names": names = true; break;
+                case "--new" when startupOnly: asNew = true; break;
+                case "--no-boot" when startupOnly: boot = false; break;
                 default: stderr.WriteLine("Unknown or incomplete option: " + args[i] + "\n" + Usage); return CouldNotRun; }
         }
         if (live == (target != null)) { stderr.WriteLine("Give exactly one of --target <drive> or --live.\n" + Usage); return CouldNotRun; }
@@ -39,9 +43,9 @@ public static class Cli
             if (live)
             {
                 var resolver = names ? DnsNames.Create(TimeSpan.FromSeconds(2)) : null;
-                report = VigilRunner.Run(new LiveTarget(), startupOnly ? StartupList() : VigilRunner.DefaultChecks(resolver), known);
+                report = VigilRunner.Run(new LiveTarget(), startupOnly ? StartupList(asNew, boot) : VigilRunner.DefaultChecks(resolver), known);
             }
-            else { using var t = new OfflineTarget(target!); report = VigilRunner.Run(t, startupOnly ? StartupList() : null, known); }
+            else { using var t = new OfflineTarget(target!); report = VigilRunner.Run(t, startupOnly ? StartupList(asNew, boot) : null, known); }
 
             var text = VigilRunner.ToJson(report);
             if (json == null || json == "-") stdout.WriteLine(text);
@@ -55,12 +59,18 @@ public static class Cli
         }
     }
 
-    private static ICheck[] StartupList() => new ICheck[] { new StartupCheck(new WinTrustChecker(), includeFine: true), new BootCheck(includeFine: true) };
+    private static IEnumerable<ICheck> StartupList(bool asNew, bool boot)
+    {
+        yield return new StartupCheck(new WinTrustChecker(), includeFine: true, newIsNotAPoint: asNew);
+        if (boot) yield return new BootCheck(includeFine: true);
+    }
 
     private const string Usage =
         "Usage: vigil check --target <drive> [--json <file>] [--known <id>]...\n" +
         "       vigil check --live [--names] [--json <file>] [--known <id>]...\n" +
         "       vigil startup --target <drive> | --live [--json <file>]   (what starts by itself and how long starting takes, every entry)\n" +
+        "                      [--new] [--no-boot]\n" +
+        "--new says an entry being new costs it no points, for a caller that asks because it is new. --no-boot leaves out the start-up times.\n" +
         "--names looks up a name for each remote address (asks the internet; live only).\n" +
         "JSON goes to the file, or to the screen when --json is - or left out.\n" +
         "Exit codes: 0 nothing to look at, 1 some \"Look at this\", 2 some \"Suspicious\", 10 could not run.";
