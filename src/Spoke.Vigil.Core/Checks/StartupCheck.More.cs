@@ -47,10 +47,10 @@ public sealed partial class StartupCheck
         e.Add(0, note);
         if (passesOn)
         {
-            e.Add(1, "It starts a Windows program and hands it something else to run.");
+            e.Add(1, "Uses a Windows program to run something else.");
             AddAgainst(s, e, file, args);
         }
-        else if (own) e.Add(0, "Says it is a Windows file; its signature cannot be checked on a switched-off Windows.");
+        else if (own) e.Add(0, "The file says that it is part of Windows. Its signature cannot be checked on a switched-off Windows.");
         else AddFileReasons(s, e, file, args);
         s.Entries.Add(e);
     }
@@ -184,8 +184,8 @@ public sealed partial class StartupCheck
         e.Command = path;
         if (path.StartsWith("http", StringComparison.OrdinalIgnoreCase) || path.StartsWith(@"\\")) { e.Add(2, "Loaded from a web address or another computer."); return; }
         var f = s.Facts.Facts(path);
-        if (f.Place != "away" && !f.Exists) e.Add(1, "Its manifest file is not there (perhaps left over from an uninstall).");
-        else if (f.Place == "user") e.Add(1, "In a folder that any program can write to (AppData, Temp, Downloads), without admin rights.");
+        if (f.Place != "away" && !f.Exists) e.Add(1, "One of its files (the manifest) is not there. An uninstalled add-in can leave this behind.");
+        else if (f.Place == "user") e.Add(1, "In a folder that any program can write to (AppData, Temp or Downloads).");
     }
 
     /// <summary>A COM add-in's file: ProgID to CLSID to InprocServer32. Offline, a user's own classes are not read.</summary>

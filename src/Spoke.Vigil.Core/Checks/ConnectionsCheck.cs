@@ -51,7 +51,6 @@ public sealed class ConnectionsCheck : ICheck, ILiveCheck
     {
         var conns = _source.Established(ctx.Notes).Where(c => !IsLocal(c.Remote)).ToList();
         if (conns.Count == 0) yield break;
-        ctx.Notes.Add("Internet connections: the country of each address is not found (Vigil has no address-to-country list).");
 
         var unreadable = 0;
         var byPath = new Dictionary<string, List<Connection>>(StringComparer.OrdinalIgnoreCase);
@@ -64,7 +63,7 @@ public sealed class ConnectionsCheck : ICheck, ILiveCheck
             l.Add(c);
         }
         if (unreadable > 0)
-            ctx.Notes.Add($"Internet connections: {unreadable} connection{(unreadable == 1 ? "" : "s")} belong to programs Vigil could not read (try again as administrator).");
+            ctx.Notes.Add($"Internet connections: {unreadable} connection{(unreadable == 1 ? " belongs" : "s belong")} to programs that Vigil could not read. Try again as administrator.");
 
         foreach (var (path, list) in byPath.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
         {
@@ -77,12 +76,12 @@ public sealed class ConnectionsCheck : ICheck, ILiveCheck
             var id = "net.conn." + file.ToLowerInvariant();
             yield return signed switch
             {
-                Signed.Yes => new Finding(id, Area, Mark.LooksFine, file + " is connected",
-                    calls + (publisher != null ? $" Signed by {publisher.TrimEnd('.')}." : " It has a valid digital signature."), path, null),
-                Signed.No => new Finding(id, Area, Mark.LookAtThis, file + " is connected and is not signed",
-                    calls + " The program has no valid digital signature, so Windows cannot say who made it. Fine if you know it; look it up if you do not.", path, null),
-                _ => new Finding(id, Area, Mark.LookAtThis, file + " is connected and could not be checked",
-                    calls + " Vigil could not read the program's signature.", path, null),
+                Signed.Yes => Finding.Of(id, Area, Mark.LooksFine, file + " is connected",
+                    new[] { calls, publisher != null ? $"Signed by {publisher.TrimEnd('.')}." : "It has a valid digital signature." }, path, null),
+                Signed.No => Finding.Of(id, Area, Mark.LookAtThis, file + " is connected and is not signed",
+                    new[] { calls, "It has no valid digital signature, so Windows cannot say who made it. If you do not know this program, search the web for its name." }, path, null),
+                _ => Finding.Of(id, Area, Mark.LookAtThis, file + " is connected and could not be checked",
+                    new[] { calls, "Vigil could not read its digital signature." }, path, null),
             };
         }
     }

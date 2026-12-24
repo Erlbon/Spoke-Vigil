@@ -156,7 +156,7 @@ public sealed partial class StartupCheck
                         if (name.Length == 0) name = id;
                         var e = new Entry { Category = BrowserCategory, Where = who + ", extension", Name = name, Command = "extension " + id, File = dir, Off = new TurnOffKey("extension-folder", dir) };
                         var store = FromStore(Str(Prop(man, "update_url"))) || Bool(Prop(st, "from_webstore")) == true;
-                        if (loc == 4) e.Add(2, "Loaded unpacked from a folder (developer mode), not installed from a store.");
+                        if (loc == 4) e.Add(2, "Loaded from a folder (developer mode), not installed from a store.");
                         else if (!store) e.Add(2, "Not from the Chrome Web Store or Edge Add-ons (its update address points elsewhere, or it has none).");
                         else e.Add(0, "From the browser's own store.");
                         var perms = new List<string>();
@@ -263,7 +263,7 @@ public sealed partial class StartupCheck
                     var val = pt == "2" ? "PAC file " + p.GetValueOrDefault("network.proxy.autoconfig_url", "")
                         : p.GetValueOrDefault("network.proxy.http", "") + ":" + p.GetValueOrDefault("network.proxy.http_port", "");
                     var e = new Entry { Category = ProxyCategory, Where = who + ", proxy", Name = "Firefox proxy", Command = val };
-                    e.Add(2, "Firefox sends web traffic through a proxy set in its own settings. Fine in some companies; adware uses this to watch or change pages.");
+                    e.Add(2, "Firefox sends web traffic through a proxy set in its own settings. Some companies do this. Adware does it to watch or change pages.");
                     e.Advice = "Change it in Firefox: Settings, Network settings.";
                     s.Entries.Add(e);
                 }
@@ -355,7 +355,7 @@ public sealed partial class StartupCheck
             if (enabled && srv.Length > 0)
             {
                 var e = new Entry { Category = ProxyCategory, Where = "Windows proxy, " + Label(u), Name = "Proxy server", Command = srv, Off = new TurnOffKey("proxy", @"HKCU\" + kp, "ProxyEnable") };
-                e.Add(2, "Web traffic goes through a proxy. Fine in some companies; adware uses this to watch or change pages.");
+                e.Add(2, "Web traffic goes through a proxy. Some companies do this. Adware does it to watch or change pages.");
                 if (Regex.IsMatch(srv, @"^(127\.|localhost|\[?::1)", RegexOptions.IgnoreCase))
                     e.Add(0, "The proxy is a program on this PC itself (some security and developer tools do this too).");
                 s.Entries.Add(e);
@@ -363,7 +363,7 @@ public sealed partial class StartupCheck
             if (pac.Length > 0)
             {
                 var e = new Entry { Category = ProxyCategory, Where = "Windows proxy script, " + Label(u), Name = "Proxy script (PAC)", Command = pac, Off = new TurnOffKey("proxy", @"HKCU\" + kp, "AutoConfigURL") };
-                e.Add(2, "A proxy script decides where web traffic goes. Fine in some companies; adware uses this.");
+                e.Add(2, "A proxy script decides where web traffic goes. Some companies do this. Adware does it too.");
                 s.Entries.Add(e);
             }
         }

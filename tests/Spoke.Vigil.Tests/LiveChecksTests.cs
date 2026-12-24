@@ -141,7 +141,9 @@ public class LiveChecksTests
         Assert.Equal(Mark.LookAtThis, odd.Mark);
         Assert.Contains("not signed", odd.Title);
         Assert.Equal(c.Paths[11], odd.Where);
-        Assert.Contains(ctx.Notes, n => n.Contains("country") && n.Contains("not found"));
+        Assert.Empty(ctx.Notes);   // Roda shows the first note under "This PC looks fine"
+        Assert.Equal(2, odd.Reasons.Count);
+        Assert.Equal(odd.Reason, string.Join(" ", odd.Reasons));
     }
 
     [Fact]

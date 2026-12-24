@@ -64,11 +64,18 @@ public sealed class RootCertificateCheck : ICheck
                     valid = cert.NotBefore.ToString("yyyy-MM-dd") + " to " + cert.NotAfter.ToString("yyyy-MM-dd");
                 }
             }
-            var when = written.HasValue ? $" The entry was last changed on {written.Value:yyyy-MM-dd}." : "";
-            yield return new Finding(
+            var reasons = new List<string>
+            {
+                $"This PC trusts this certificate as a root ({who}), but it is not on Microsoft's list of roots.",
+                "Whoever holds its key can make this PC trust a fake website or a fake program.",
+                $"Issued by {issuer}; valid {valid}.",
+            };
+            if (written.HasValue) reasons.Add($"Last changed on {written.Value:yyyy-MM-dd}.");
+            reasons.Add("Companies add their own roots on purpose. If you did not expect this one, search the web for its name.");
+            yield return Finding.Of(
                 "cert.added-root", "Certificates", Mark.LookAtThis,
-                "A trusted root certificate that Windows does not ship: " + ShortName(subject),
-                $"This certificate ({who}) is trusted as a root, but it is not on Microsoft's list of roots. Whoever holds its key can make this PC trust a fake website or a fake program. Issued by {issuer}; valid {valid}.{when} Companies add their own roots on purpose; if you did not expect this one, look at it.",
+                "An added root certificate: " + ShortName(subject),
+                reasons,
                 hivePrefix + keyPath + " (thumbprint " + thumb + ")",
                 null);
         }

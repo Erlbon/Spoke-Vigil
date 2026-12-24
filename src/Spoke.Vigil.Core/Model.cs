@@ -21,7 +21,15 @@ public sealed record Finding(
     string Reason,      // plain words
     string? Where,      // the path, service or registry key that was seen (target-relative)
     string? Source,     // the public page behind a list entry, when there is one
-    TurnOffKey? Off = null);  // for a startup entry on a live PC: what a caller needs to switch it off (Vigil itself never writes)
+    TurnOffKey? Off = null)   // for a startup entry on a live PC: what a caller needs to switch it off (Vigil itself never writes)
+{
+    /// <summary>The parts of Reason, one text each, so that a caller can translate them.</summary>
+    public IReadOnlyList<string> Reasons { get; init; } = new[] { Reason };
+
+    /// <summary>A finding whose Reason is these parts, with a space between them.</summary>
+    public static Finding Of(string id, string area, Mark mark, string title, IReadOnlyList<string> reasons, string? where, string? source, TurnOffKey? off = null)
+        => new(id, area, mark, title, string.Join(" ", reasons), where, source, off) { Reasons = reasons };
+}
 
 /// <summary>
 /// Where a startup entry lives, so a caller can switch it off and undo that. Kind is "run-value" (Where is the

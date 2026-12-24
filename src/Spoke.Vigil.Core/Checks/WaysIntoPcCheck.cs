@@ -28,12 +28,16 @@ public sealed class WaysIntoPcCheck : ICheck
 
             var known = ctx.KnownIds.Contains(e.Id);
             var door = e.Kind == "windows-door";
-            yield return new Finding(
+            yield return Finding.Of(
                 e.Id, Area, known ? Mark.Known : Mark.LookAtThis,
                 (known ? "Known: " : door ? "A way in is set up: " : "A remote-control program is installed: ") + e.Name,
                 known
-                    ? $"{e.Name} lets someone control or reach this PC from elsewhere, and you told Vigil it is yours."
-                    : $"{e.Name} lets someone control or reach this PC from elsewhere. That is fine if you put it there. If you did not, remove it, because whoever has its password has your PC.",
+                    ? new[] { $"{e.Name} lets someone use or reach this PC from another place.", "You said that it is yours." }
+                    : new[]
+                    {
+                        $"{e.Name} lets someone use or reach this PC from another place.",
+                        "If you did not set it up, remove it: anyone with its password can get into your PC.",
+                    },
                 string.Join("; ", seen), e.Source);
         }
 
@@ -45,7 +49,7 @@ public sealed class WaysIntoPcCheck : ICheck
                 yield return new Finding(
                     "way.shares", Area, ctx.KnownIds.Contains("way.shares") ? Mark.Known : Mark.LookAtThis,
                     "A shared folder: " + share,
-                    "Other computers on the network can reach this folder. That is fine if you set it up. If you did not, stop sharing it.",
+                    "Other computers on the network can reach this folder. If you did not share it, stop sharing it.",
                     @"SYSTEM\CurrentControlSet\Services\LanmanServer\Shares (" + share + ")", null);
             }
         }
@@ -59,7 +63,7 @@ public sealed class WaysIntoPcCheck : ICheck
         if (v is int i && i == 0)
             yield return new Finding(
                 e.Id, Area, Mark.LookAtThis, "Remote Desktop is turned on",
-                "Windows is set to accept Remote Desktop connections, so someone who knows an account's password can sign in to this PC from the network. Turn it off if you do not use it.",
+                "Anyone on the network who knows the password of an account can sign in to this PC. If you do not use Remote Desktop, turn it off in Windows Settings.",
                 @"SYSTEM\" + probe.Path + " (" + probe.Value + " = 0)", e.Source);
     }
 
