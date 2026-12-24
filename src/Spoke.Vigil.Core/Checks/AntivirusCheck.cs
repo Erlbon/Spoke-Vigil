@@ -39,7 +39,7 @@ public sealed class AntivirusCheck : ICheck, ILiveCheck
         {
             // a read that failed has already put its note in; an empty list is then "not known", not "none"
             if (ctx.Notes.Count > notesBefore) yield break;
-            yield return new Finding("av.none", Area, Mark.LookAtThis, "No antivirus program is reported",
+            yield return new Finding("av.none", Area, Mark.LookAtThis, "No antivirus program found",
                 "Windows does not list any virus protection on this PC. Turn on Windows Security, or install an antivirus program.",
                 null, null);
             yield break;
@@ -51,27 +51,26 @@ public sealed class AntivirusCheck : ICheck, ILiveCheck
     {
         var problems = new List<string>();
         if (p.RealTimeOn == false)
-            problems.Add("its real-time protection is turned off, so nothing is checked while you work");
+            problems.Add("Its real-time protection is turned off, so it checks nothing while you work. This is normal if another antivirus program protects this PC.");
         string age = "";
         if (p.DefinitionsUpdated is { } updated)
         {
             var days = (int)Math.Floor((now - updated).TotalDays);
             age = days <= 0 ? "updated today" : $"updated {days} day{(days == 1 ? "" : "s")} ago";
             if (now - updated > MaxDefinitionAge)
-                problems.Add($"its definitions are {days} days old, so new threats are not known to it");
+                problems.Add($"Its virus list is {days} days old, so it does not know new threats. Update it.");
         }
         else if (p.DefinitionsOutOfDate == true)
-            problems.Add("it says its definitions are out of date, so new threats are not known to it");
+            problems.Add("Its virus list is out of date, so it does not know new threats. Update it.");
 
         var id = "av." + new string(p.Name.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
         if (problems.Count > 0)
-            return new Finding(id, Area, Mark.LookAtThis, p.Name + ": needs attention",
-                p.Name + ": " + string.Join("; and ", problems) + ".", null, null);
+            return Finding.Of(id, Area, Mark.LookAtThis, p.Name + ": needs attention", problems, null, null);
 
         var parts = new List<string>();
-        parts.Add(p.RealTimeOn == true ? "real-time protection is on" : "real-time protection state not found");
-        parts.Add(age.Length > 0 ? "definitions " + age : p.DefinitionsOutOfDate == false ? "definitions are up to date" : "age of definitions not found");
-        return new Finding(id, Area, Mark.LooksFine, p.Name + ": looks fine", p.Name + ": " + string.Join(", ", parts) + ".", null, null);
+        parts.Add(p.RealTimeOn == true ? "Real-time protection is on." : "Vigil could not see if real-time protection is on (not found).");
+        parts.Add(age.Length > 0 ? "The virus list was " + age + "." : p.DefinitionsOutOfDate == false ? "The virus list is up to date." : "The age of the virus list was not found.");
+        return Finding.Of(id, Area, Mark.LooksFine, p.Name + ": looks fine", parts, null, null);
     }
 }
 

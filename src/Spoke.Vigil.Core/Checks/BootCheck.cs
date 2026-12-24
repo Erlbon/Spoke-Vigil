@@ -31,18 +31,26 @@ public sealed class BootCheck : ICheck
         {
             var rough = starts.Where(s => s.FromSystemLog && s.TotalMs <= SignInWaitMs).OrderByDescending(s => s.At).Take(Recent).ToList();
             if (rough.Count > 0)
-                yield return new Finding("boot:time", Area, Mark.LooksFine, "Windows takes about " + Seconds(Middle(rough)) + " to reach sign-in",
-                    "Rough: the middle of the last " + rough.Count + " full starts in the System log, from Windows starting to someone signing in. " +
-                    "Windows' own measurement needs administrator rights.", "System log", null);
+                yield return Finding.Of("boot:time", Area, Mark.LooksFine, "Windows takes about " + Seconds(Middle(rough)) + " to reach sign-in",
+                    new[]
+                    {
+                        "This is a rough figure: the typical time of the last " + rough.Count + " full starts, until someone signed in.",
+                        "For the time that Windows measured, run the check as administrator.",
+                    }, "System log", null);
             yield break;
         }
 
         const string log = "Diagnostics-Performance log";
         var last = measured[0];
-        yield return new Finding("boot:time", Area, last.Slower ? Mark.LookAtThis : Mark.LooksFine, "Windows took " + Seconds(last.TotalMs) + " to start",
-            "Measured by Windows on " + last.At.ToString("d MMM yyyy", CultureInfo.InvariantCulture) + ": " + Seconds(last.DesktopMs) + " to the desktop, then " +
-            Seconds(last.SettleMs) + " until it settled. The middle of the last " + measured.Count + " measured starts is " + Seconds(Middle(measured)) + "." +
-            (last.Slower ? " Windows marked this start as slower than usual." : ""), log, null);
+        var reasons = new List<string>
+        {
+            "Measured by Windows on " + last.At.ToString("d MMM yyyy", CultureInfo.InvariantCulture) + ".",
+            Seconds(last.DesktopMs) + " to the desktop, then " + Seconds(last.SettleMs) + " until everything was ready.",
+            "The typical time of the last " + measured.Count + " measured starts is " + Seconds(Middle(measured)) + ".",
+        };
+        if (last.Slower) reasons.Add("Windows marked this start as slower than usual.");
+        yield return Finding.Of("boot:time", Area, last.Slower ? Mark.LookAtThis : Mark.LooksFine, "Windows took " + Seconds(last.TotalMs) + " to start",
+            reasons, log, null);
 
         var blamed = measured
             .SelectMany(s => s.Culprits.Select(c => (Start: s, Culprit: c)))
@@ -51,8 +59,8 @@ public sealed class BootCheck : ICheck
             .OrderByDescending(b => b.Times * b.Extra);
         foreach (var b in blamed)
             yield return new Finding("boot:slow:" + b.Kind + ":" + b.Name.ToLowerInvariant(), Area, b.Times > 1 ? Mark.LookAtThis : Mark.LooksFine,
-                b.Name + " slows down starting Windows",
-                "Windows named this " + b.Kind + " in " + b.Times + " of the last " + measured.Count + " measured starts, on average " + Seconds(b.Extra) + " slower than usual.",
+                b.Name + " slows the start of Windows",
+                "Windows named this " + b.Kind + " in " + b.Times + " of the last " + measured.Count + " measured starts. On average, it was " + Seconds(b.Extra) + " slower than usual.",
                 log, null);
     }
 

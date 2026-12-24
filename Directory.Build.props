@@ -2,7 +2,7 @@
   <!-- Spoke-Vigil's own build settings. When Roda builds Vigil from its submodule (Spokes/Spoke-Vigil), this file is the
        one MSBuild finds, not Roda's. -->
   <PropertyGroup>
-    <Version>0.1.0.1</Version>
+    <Version>0.1.0.2</Version>
     <Company>Spoke-Vigil</Company>
     <Product>Spoke-Vigil</Product>
     <Copyright>Copyright 2026 the Spoke-Vigil contributors</Copyright>

@@ -70,7 +70,7 @@ public static class Cli
         "       vigil check --live [--names] [--json <file>] [--known <id>]...\n" +
         "       vigil startup --target <drive> | --live [--json <file>]   (what starts by itself and how long starting takes, every entry)\n" +
         "                      [--new] [--no-boot]\n" +
-        "--new says an entry being new costs it no points, for a caller that asks because it is new. --no-boot leaves out the start-up times.\n" +
+        "--new does not count it against an entry that it is new (for a caller that asks because it is new). --no-boot leaves out the start-up times.\n" +
         "--names looks up a name for each remote address (asks the internet; live only).\n" +
         "JSON goes to the file, or to the screen when --json is - or left out.\n" +
         "Exit codes: 0 nothing to look at, 1 some \"Look at this\", 2 some \"Suspicious\", 10 could not run.";

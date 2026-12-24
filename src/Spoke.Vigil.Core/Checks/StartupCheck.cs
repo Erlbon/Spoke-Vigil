@@ -143,16 +143,18 @@ public sealed partial class StartupCheck : ICheck
             var mark = e.Score >= 3 ? Mark.Suspicious : e.Score >= 1 ? Mark.LookAtThis : Mark.LooksFine;
             // switched off: left out like a disabled task or service, but a suspicious file is still there to be switched on again
             if (e.SwitchedOff != null ? mark != Mark.Suspicious : mark == Mark.LooksFine && !_includeFine) continue;
-            var reason = string.Join(" ", e.Reasons.Concat(e.Notes).Concat(e.Advice.Length > 0 ? new[] { e.Advice } : Array.Empty<string>()));
-            if (reason.Length == 0) reason = "Nothing unusual found.";
-            if (e.SwitchedOff != null) reason = e.SwitchedOff + " " + reason;
+            var reasons = e.Reasons.Concat(e.Notes).ToList();
+            if (e.Advice.Length > 0) reasons.Add(e.Advice);
+            else if (mark == Mark.Suspicious && e.SwitchedOff == null && e.Off != null && scan.Target.IsLive) reasons.Add(IfNotKnown);
+            if (reasons.Count == 0) reasons.Add("Nothing unusual found.");
+            if (e.SwitchedOff != null) reasons.Insert(0, e.SwitchedOff);
             var key = ("startup:" + e.Category + ":" + e.Where + ":" + (e.IdName ?? e.Name)).ToLowerInvariant();
             // callers keep entries by id, so two of the same name must not share one
             var id = key;
             for (var n = 2; !ids.Add(id); n++) id = key + "#" + n;
-            yield return new Finding(
+            yield return Finding.Of(
                 id, Area, ctx.KnownIds.Contains(id) ? Mark.Known : mark,
-                e.Name + (e.SwitchedOff != null ? " is switched off" : " starts by itself"), reason,
+                e.Name + (e.SwitchedOff != null ? " is switched off" : " starts by itself"), reasons,
                 e.Where + (e.Command.Length > 0 ? ": " + e.Command : ""), null, scan.Target.IsLive && e.SwitchedOff == null ? e.Off : null);
         }
     }
@@ -176,9 +178,9 @@ public sealed partial class StartupCheck : ICheck
         AddArgReasons(e, cmdArgs);
         if (f.Place == "away") { e.Add(0, "On another drive (" + file.Substring(0, Math.Min(3, file.Length)) + "), not checked from here."); return; }
         if (!f.Exists)
-            e.Add(1, "The file it starts is not there (perhaps left over from an uninstall). " + (e.Category is HookCategory or WinsockCategory
-                ? "Leave the entry to that program's uninstaller: removing it by hand can break Windows."
-                : "Turning it off is harmless."));
+            e.Add(1, "The file it starts is not there. An uninstalled program can leave this behind. " + (e.Category is HookCategory or WinsockCategory
+                ? "Do not remove it by hand: that can break Windows."
+                : "You can safely turn it off."));
         else
         {
             switch (f.Place)
@@ -190,11 +192,11 @@ public sealed partial class StartupCheck : ICheck
                     {
                         var inU = Regex.IsMatch(rel, @"^ProgramData\\", RegexOptions.IgnoreCase) ? "ProgramData" : "the Public folder";
                         var can = s.Facts.UserCanChange(file);
-                        if (can == false) e.Add(0, "In " + inU + ", where only admins can change or replace it.");
-                        else if (can == true) e.Add(1, "In " + inU + ", where ordinary users can change or replace it.");
-                        else e.Add(1, "In " + inU + ", a shared folder; who may change the file could not be read.");
+                        if (can == false) e.Add(0, "In " + inU + ", where only an administrator can change it.");
+                        else if (can == true) e.Add(1, "In " + inU + ", where any user of this PC can change it.");
+                        else e.Add(1, "In " + inU + ", a shared folder. Vigil could not read who can change the file.");
                     }
-                    else e.Add(1, "In a folder that any program can write to (AppData, Temp, Downloads), without admin rights.");
+                    else e.Add(1, "In a folder that any program can write to (AppData, Temp or Downloads).");
                     break;
                 case "windows": e.Add(0, "In the Windows folder."); break;
                 case "programs": e.Add(0, "In Program Files."); break;
@@ -208,32 +210,32 @@ public sealed partial class StartupCheck : ICheck
                 case "ms": e.Add(-2, "Signed by Microsoft."); break;
                 case "signed": e.Add(-1, f.SigWho.Length > 0 ? "Signed by " + f.SigWho + "." : "Signed."); break;
                 case "none":
-                    if (f.Place == "windows") e.Add(0, "Not signed inside the file. Windows keeps most of its signatures in a separate list that this tool cannot read here.");
-                    else e.Add(1, "Not signed: the maker is not proven.");
+                    if (f.Place == "windows") e.Add(0, "The file holds no signature. Windows keeps most of its signatures in a separate list, which Vigil cannot read here.");
+                    else e.Add(1, "Not signed, so Windows cannot say who made it.");
                     break;
                 default:
-                    if (f.Place == "windows" && f.Company.Contains("Microsoft")) e.Add(0, "A Windows file by its details (its signature is in a catalog that cannot be checked from here).");
-                    else e.Add(0, "The signature could not be checked from here (this is not a fault).");
+                    if (f.Place == "windows" && f.Company.Contains("Microsoft")) e.Add(0, "The file says that it is part of Windows. Vigil cannot check its signature here.");
+                    else e.Add(0, "Vigil cannot check its signature here. This is not a fault.");
                     break;
             }
             if (f.Company.Length > 0 && f.SigKind != "ms" && !(f.Place == "windows" && f.Company.Contains("Microsoft")))
-                e.Add(0, "Made by (from the file details): " + f.Company + ".");
+                e.Add(0, "The file says that its maker is " + f.Company + ".");
             // 241A: scripts never carry file details, so "no maker" is not held against them
             var isScript = false; try { isScript = Array.IndexOf(StartupFacts.ScriptExt, Path.GetExtension(file).ToLowerInvariant()) >= 0; } catch (ArgumentException) { }
             if (f.Place == "windows" && !isScript && f.Company.Trim().Length == 0 && (f.SigKind == "none" || f.SigKind == "unknown"))
-                e.Add(1, "In the Windows folder, with no maker in its file details and no signature.");
+                e.Add(1, "In the Windows folder, but the file names no maker and has no signature.");
         }
         if (leaf.Length > 0)
         {
             var low = leaf.ToLowerInvariant();
-            if (Array.IndexOf(CoreNames, low) >= 0 && f.Place != "windows") e.Add(3, "Has the name of a core Windows program (" + leaf + ") but is not in the Windows folder.");
+            if (Array.IndexOf(CoreNames, low) >= 0 && f.Place != "windows") e.Add(3, "Has the name of a Windows program (" + leaf + "), but is not in the Windows folder.");
             if (Regex.IsMatch(low, @"\.(pdf|doc|docx|xls|xlsx|jpg|jpeg|png|txt|mp3|mp4|zip)\.(exe|scr|com|pif|bat|cmd|vbs|js)$"))
-                e.Add(3, "Has a double extension (looks like a document, is a program).");
+                e.Add(3, "Looks like a document, but is a program.");
             if (f.Place != "windows" && f.Place != "programs")
             {
                 var dirLeaf = ""; try { dirLeaf = Path.GetFileName(Path.GetDirectoryName(file) ?? ""); } catch (ArgumentException) { }
-                if (StartupFacts.LooksRandom(leaf)) e.Add(1, "Its name looks random or machine-made.");
-                else if (dirLeaf.Length > 0 && StartupFacts.LooksRandom(dirLeaf)) e.Add(1, "Its folder name (" + dirLeaf + ") looks random or machine-made.");
+                if (StartupFacts.LooksRandom(leaf)) e.Add(1, "Its name looks random.");
+                else if (dirLeaf.Length > 0 && StartupFacts.LooksRandom(dirLeaf)) e.Add(1, "Its folder name (" + dirLeaf + ") looks random.");
             }
             var ext = Path.GetExtension(low);
             if (Array.IndexOf(StartupFacts.ScriptExt, ext) >= 0) e.Add(1, "A script (" + ext + "), not a program.");
@@ -245,10 +247,10 @@ public sealed partial class StartupCheck : ICheck
         if (a.Length == 0) return;
         if (Regex.IsMatch(a, @"(^|\s)-(e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedcommand)\s+[A-Za-z0-9+/=]{16,}", RegexOptions.IgnoreCase)) e.Add(3, "Runs a hidden (encoded) PowerShell command.");
         else if (Regex.IsMatch(a, @"\b(iex|invoke-expression)\b|downloadstring|downloadfile|invoke-webrequest|frombase64string", RegexOptions.IgnoreCase)) e.Add(2, "Downloads or builds code while it starts.");
-        if (Regex.IsMatch(a, @"(^|\s)-w\w*[:\s]\s*hidden", RegexOptions.IgnoreCase)) e.Add(1, "Asks for a hidden window.");
+        if (Regex.IsMatch(a, @"(^|\s)-w\w*[:\s]\s*hidden", RegexOptions.IgnoreCase)) e.Add(1, "Starts with a hidden window.");
         if (Regex.IsMatch(a, "(https?|ftp)://", RegexOptions.IgnoreCase)) e.Add(2, "Has a web address in its command line.");
         if (Regex.IsMatch(a, "(javascript|vbscript):", RegexOptions.IgnoreCase)) e.Add(3, "Runs script code given in its command line.");
-        if (Regex.IsMatch(a, @"scrobj\.dll|/i:", RegexOptions.IgnoreCase)) e.Add(2, "Uses regsvr32 to run a script.");
+        if (Regex.IsMatch(a, @"scrobj\.dll|/i:", RegexOptions.IgnoreCase)) e.Add(2, "Uses a Windows tool (regsvr32) to run a script.");
     }
 
     private static Entry AddCommandEntry(Scan s, string category, string where, string name, string cmd, string? home)
@@ -259,7 +261,7 @@ public sealed partial class StartupCheck : ICheck
             var sc = s.Facts.Split(cmd, home);
             AddFileReasons(s, e, sc.File, sc.Args);
         }
-        else e.Add(1, "Empty command.");
+        else e.Add(1, "Starts nothing: its command is empty.");
         s.Entries.Add(e);
         return e;
     }
@@ -275,6 +277,7 @@ public sealed partial class StartupCheck : ICheck
             if (u.Hive != null) yield return (u.Hive, "Software\\", u, Label(u));
     }
 
+    private const string IfNotKnown = "If you do not know this, search the web for its name. If you still do not trust it, turn it off.";
     private const string OffInTaskManager = "Switched off in Task Manager, so it does not start by itself now.";
 
     // Task Manager keeps the Run value or the shortcut and writes an odd first byte here instead
@@ -398,7 +401,7 @@ public sealed partial class StartupCheck : ICheck
                         var sc = s.Facts.Split(part, null);
                         var f = s.Facts.Facts(sc.File);
                         e.Add(0, "Also starts: " + sc.File + (!f.Exists ? " (not there)" : ""));
-                        if (f.Exists && f.Place == "user") e.Add(1, "That file lives in a user or temporary folder.");
+                        if (f.Exists && f.Place == "user") e.Add(1, "That file is in a user or temporary folder.");
                     }
                 }
                 s.Entries.Add(e);
@@ -419,7 +422,7 @@ public sealed partial class StartupCheck : ICheck
             {
                 if (u.Hive?.GetValue(kp, n) is not string val || val.Length == 0) continue;
                 var e = AddCommandEntry(s, WinlogonCategory, "Winlogon " + n + ", user " + u.Name, n, val, u.ProfileDir);
-                e.Add(3, "A per-user " + n + " replaces Windows' own " + n + " at this user's sign-in; Windows does not set one.");
+                e.Add(3, "A per-user " + n + " replaces Windows' own " + n + " at this user's sign-in. Windows itself never does this.");
             }
         }
     }
@@ -433,7 +436,7 @@ public sealed partial class StartupCheck : ICheck
             {
                 if (sw.GetValue(bp + "\\" + prog, "Debugger") is not string dbg || dbg.Length == 0) continue;
                 var e = AddCommandEntry(s, IfeoCategory, "Starting " + prog + (bp.StartsWith("Wow", StringComparison.OrdinalIgnoreCase) ? " (32-bit)" : "") + " runs this instead", prog, dbg, null);
-                e.Add(2, "Whenever " + prog + " is started, Windows starts this program instead (a \"Debugger\" setting).");
+                e.Add(2, "When you start " + prog + ", Windows starts this program instead (a \"Debugger\" setting).");
                 if (Array.IndexOf(EaseExe, prog.ToLowerInvariant()) >= 0)
                     e.Add(2, prog + " is an Ease of Access program that can be started from the sign-in screen, without a password.");
             }
@@ -508,7 +511,7 @@ public sealed partial class StartupCheck : ICheck
         var limited = s.Target.IsLive && !new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent())
             .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
         if (limited)
-            s.Ctx.Notes.Add("Scheduled tasks: some task folders can only be read as administrator, so this list may be incomplete, and tasks the registry knows without a readable file are not reported.");
+            s.Ctx.Notes.Add("Scheduled tasks: some can only be read as administrator, so the list may not be complete.");
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in files)
         {
@@ -534,10 +537,10 @@ public sealed partial class StartupCheck : ICheck
                 var comFile = ComFile(s, cid);
                 if (comFile.Length > 0)
                 {
-                    e.Add(0, "Runs a COM handler (a component, not a program); the file below is the one it loads.");
+                    e.Add(0, "Loads a part of a program (a COM handler).");
                     AddFileReasons(s, e, comFile, "");
                 }
-                else e.Add(0, "Runs a COM handler (a component, not a program); its file is not registered in this Windows.");
+                else e.Add(0, "Loads a part of a program (a COM handler), but Windows does not know its file.");
             }
             else
             {
@@ -568,12 +571,12 @@ public sealed partial class StartupCheck : ICheck
                 var hf = e.File.Length > 0 ? s.Facts.Facts(e.File) : null;
                 var hostRun = e.File.Length > 0 && StartupFacts.IsHostProgram(e.File);
                 if (hf != null && hf.Exists && !hf.IsDir && !hostRun && hf.Place == "windows" && hf.Company.Contains("Microsoft"))
-                    e.Add(0, "Marked hidden in the Task Scheduler (common for Windows' own tasks).");
-                else e.Add(1, "Marked hidden in the Task Scheduler.");
+                    e.Add(0, "Marked as hidden in the Task Scheduler, as many of Windows' own tasks are.");
+                else e.Add(1, "Marked as hidden in the Task Scheduler.");
             }
             var author = Local(Child(Child(root, "RegistrationInfo"), "Author"));
             if (!string.IsNullOrEmpty(author)) e.Add(0, "Author: " + IndirectText(s, author) + ".");
-            if (!registered) e.Add(0, "Not registered in the Task Scheduler's registry (it may not run).");
+            if (!registered) e.Add(0, "The Task Scheduler does not list it, so it may not run.");
             s.Entries.Add(e);
         }
         // tasks the registry knows but whose file is gone
@@ -583,7 +586,7 @@ public sealed partial class StartupCheck : ICheck
                 var p = sw.GetValue(cache + @"\Tasks\" + g, "Path") as string;
                 if (string.IsNullOrEmpty(p) || seen.Contains(p)) continue;
                 var e = new Entry { Category = TaskCategory, Where = "Task " + p, Name = p.Substring(p.LastIndexOf('\\') + 1), Command = "registry only: " + g };
-                e.Add(1, "Listed in the Task Scheduler's registry, but its task file is missing (left over, or hidden on purpose).");
+                e.Add(1, "The Task Scheduler lists it, but its task file is missing. It can be left over, or hidden on purpose.");
                 s.Entries.Add(e);
             }
     }
