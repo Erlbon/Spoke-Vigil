@@ -511,7 +511,7 @@ public sealed partial class StartupCheck : ICheck
         var limited = s.Target.IsLive && !new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent())
             .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
         if (limited)
-            s.Ctx.Notes.Add("Scheduled tasks: some task folders can only be read as administrator, so this list may be incomplete, and tasks the registry knows without a readable file are not reported.");
+            s.Ctx.Notes.Add("Scheduled tasks: some can only be read as administrator, so the list may not be complete.");
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in files)
         {

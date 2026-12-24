@@ -16,7 +16,7 @@ public sealed class LiveTarget : IWindowsTarget
         System = new LiveRegistryView(Microsoft.Win32.Registry.LocalMachine, "SYSTEM");
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         _users.Add(new UserProfile(Environment.UserName, profile, new LiveRegistryView(Microsoft.Win32.Registry.CurrentUser, "")));
-        Problems = new[] { "Live mode reads this user's registry only; other users' hives are not loaded." };
+        Problems = new[] { "Vigil checked the settings of the current user only, not those of other users." };
     }
 
     public bool IsLive => true;
