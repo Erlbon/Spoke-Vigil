@@ -31,12 +31,15 @@ $check.findings | Group-Object area, mark | ForEach-Object { Write-Host "  $($_.
 $startup = Get-Report 'startup', '--live', '--no-boot'
 if (@($startup.findings).Count -eq 0) { throw 'The startup list is empty.' }
 
-# A switched-off Windows with monitoring programs and ways in
+# A made-up switched-off Windows with a monitoring program and a remote-control program (empty files with their names)
 $windows = Join-Path $dir 'windows'
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Spoke.Vigil.Tests\TestData\Build-VigilTree.ps1') -Root $windows -Sample
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Spoke.Vigil.Tests\TestData\Build-VigilTree.ps1') -Root $windows
 if ($LASTEXITCODE -ne 0) { throw 'The test Windows was not made.' }
+foreach ($program in 'AKProg\AKProg.exe', 'RustDesk\rustdesk.exe') {
+    New-Item -ItemType File -Force (Join-Path $windows "Program Files\$program") | Out-Null
+}
 $off = Get-Report 'check', '--target', $windows, '--known', 'way.rustdesk'
-if ($off.exitCode -ne 2) { throw 'The monitoring programs were not marked as suspicious.' }
+if ($off.exitCode -ne 2) { throw 'The monitoring program was not marked as suspicious.' }
 if (@($off.findings | Where-Object { $_.id -eq 'way.rustdesk' -and $_.mark -eq 'Known' }).Count -ne 1) { throw 'RustDesk was not marked as known.' }
 $off.findings | ForEach-Object { Write-Host "  [$($_.mark)] $($_.title). $($_.reason)" }
 exit 0   # not the code of the last vigil.exe
