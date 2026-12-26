@@ -57,7 +57,10 @@ jobs:
         shell: pwsh
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: ./tests/Start-Packed.ps1 -Zip "release/Spoke-Vigil-$env:VERSION-win-x64.zip" -Version $env:VERSION
+        run: |
+          foreach ($zip in "Spoke-Vigil-$env:VERSION-win-x64.zip", "Spoke-Vigil-$env:VERSION-win-x64-net10.zip") {
+            ./tests/Start-Packed.ps1 -Zip "release/$zip" -Version $env:VERSION
+          }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

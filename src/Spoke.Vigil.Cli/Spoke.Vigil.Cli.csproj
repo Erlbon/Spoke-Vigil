@@ -16,6 +16,12 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 
+  <!-- the small release file, without .NET in it: the copy Roda's Spokes share, in the DotNet folder beside Vigil's; else the one installed in Windows -->
+  <PropertyGroup Condition="'$(SelfContained)' != 'true'">
+    <AppHostDotNetSearch>AppRelative;Global</AppHostDotNetSearch>
+    <AppHostRelativeDotNet>..\DotNet</AppHostRelativeDotNet>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Spoke.Vigil.Core\Spoke.Vigil.Core.csproj" />
   </ItemGroup>

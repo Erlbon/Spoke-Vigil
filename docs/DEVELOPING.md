@@ -115,4 +115,5 @@ GitHub makes the releases (`.github/workflows/release.yml`).
 After the merge, GitHub runs the tests again on Windows, checks the packed program (`tests/Start-Packed.ps1`), and
 publishes the release. If a step fails, it publishes nothing. A version that already has a tag is not published again.
 
-`pack.ps1` makes the release files: the zip, `part.json` and `SHA256SUMS`.
+`pack.ps1` makes the release files: the zip, a small zip whose name ends in `-net10`, `part.json` and `SHA256SUMS`. The small
+one has no .NET in it: it runs on the .NET that Roda's Spokes share.
