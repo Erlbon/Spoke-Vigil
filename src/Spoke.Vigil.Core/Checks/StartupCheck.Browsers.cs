@@ -380,7 +380,7 @@ public sealed partial class StartupCheck
             Category = ProxyCategory, Where = "hosts file", Name = "hosts", File = hf,
             Command = extra.Count + " line(s): " + string.Join("; ", extra.Take(3)) + (extra.Count > 3 ? "; ..." : ""),
         };
-        if (redirected.Count > 0) h.Add(2, "Sends " + redirected.Count + " web name(s) to another address than the real one.");
+        if (redirected.Count > 0) h.Add(2, "Sends " + (redirected.Count == 1 ? "1 web name" : redirected.Count + " web names") + " to another address than the real one.");
         else h.Add(0, "Only blocks names (sends them nowhere), as ad blockers do.");
         h.Advice = "Open the hosts file to check the lines (Show in folder). A clean hosts file has no active lines.";
         s.Entries.Add(h);
